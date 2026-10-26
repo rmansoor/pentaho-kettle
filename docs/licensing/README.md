@@ -219,7 +219,7 @@ activation is then recorded as replaced). Back it up like any other business rec
 
 ## The license portal
 
-The customer-facing site for all of the above, in its own repository (`rmansoor/pdi-license-portal`, a Spring Boot
+The customer-facing site for all of the above, in its own repository (`crosswalk-data/pdi-license-portal`, a Spring Boot
 application in Docker with Postgres). It uses `license-issuer`'s `Issuer` and `Ledger`, so the portal and the command
 line can share one ledger file. People sign in through any OpenID Connect provider (Keycloak, Microsoft Entra ID,
 Okta, Auth0, ...); administrators are a group or app role there.
