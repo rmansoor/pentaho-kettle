@@ -129,11 +129,7 @@ public class Splash {
 
       String fullVersionText = BaseMessages.getString( PKG, "SplashDialog.Version" );
       String buildVersion = BuildVersion.getInstance().getVersion();
-      if ( StringUtils.ordinalIndexOf( buildVersion, ".", 2 ) > 0 ) {
-        fullVersionText = fullVersionText + " " + buildVersion.substring( 0, StringUtils.ordinalIndexOf( buildVersion, ".", 2 ) );
-      } else {
-        fullVersionText = fullVersionText + " " + buildVersion;
-      }
+      fullVersionText = fullVersionText + " " + buildVersion;
       e.gc.setFont( verFont );
       e.gc.setForeground( new Color( display, 65, 65, 65 ) );
       e.gc.drawText( fullVersionText, 290, 162, true );
@@ -181,7 +177,7 @@ public class Splash {
 
       e.gc.drawText( licenseText, 290, 225, true );
 
-      String version = buildVersion;
+      String version = "based on Pentaho 10.1";
       // If this is a Milestone or RC release, warn the user
       if ( Const.RELEASE.equals( Const.ReleaseType.MILESTONE ) ) {
         version = BaseMessages.getString( PKG, "SplashDialog.DeveloperRelease" ) + " - " + version;

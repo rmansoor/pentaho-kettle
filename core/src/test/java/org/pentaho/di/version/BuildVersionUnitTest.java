@@ -275,6 +275,18 @@ public class BuildVersionUnitTest {
   }
 
   @Test
+  public void testSemanticVersionAndBuildProvenance() throws Exception {
+    Manifest manifest = new Manifest();
+    manifest.getMainAttributes().putValue( "Implementation-Version", "2.0.0-rc.1" );
+    manifest.getMainAttributes().putValue( "Implementation-Build", "kettle@abc123;tooling@def456" );
+    manifest.getMainAttributes().putValue( "Specification-Version", "legacy" );
+    when( mockManifestGetter.getManifest() ).thenReturn( manifest );
+    BuildVersion.refreshInstance();
+    assertEquals( "2.0.0-rc.1", BuildVersion.getInstance().getVersion() );
+    assertEquals( "kettle@abc123;tooling@def456", BuildVersion.getInstance().getRevision() );
+  }
+
+  @Test
   public void testInitFromEnv() {
     String version = "envversion";
     String revision = "envrevision";

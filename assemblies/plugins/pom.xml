@@ -11,25 +11,24 @@
   <parent>
     <artifactId>pdi-assemblies</artifactId>
     <groupId>org.pentaho.di</groupId>
-    <version>10.1.0.0-SNAPSHOT</version>
+    <version>2.0.0-SNAPSHOT</version>
   </parent>
 
   <properties>
     <!-- plugins -->
     <pdi-core-plugin.version>${project.version}</pdi-core-plugin.version>
-    <big-data-plugin.version>10.1.0.0-SNAPSHOT</big-data-plugin.version>
-    <kettle-version-checker.version>${project.version}</kettle-version-checker.version>
+    <big-data-plugin.version>2.0.0-SNAPSHOT</big-data-plugin.version>
     <kettle-s3csvinput-plugin.version>${project.version}</kettle-s3csvinput-plugin.version>
     <kettle-shapefilereader-plugin.version>${project.version}</kettle-shapefilereader-plugin.version>
     <kettle-drools5-plugin.version>${project.version}</kettle-drools5-plugin.version>
     <kettle-gpload-plugin.version>${project.version}</kettle-gpload-plugin.version>
     <kettle-hl7-plugin.version>${project.version}</kettle-hl7-plugin.version>
     <mail-job-plugin.version>${project.version}</mail-job-plugin.version>
-    <pdi-google-analytics-plugin.version>10.1.0.0-SNAPSHOT</pdi-google-analytics-plugin.version>
-    <pdi-salesforce-plugin.version>10.1.0.0-SNAPSHOT</pdi-salesforce-plugin.version>
+    <pdi-google-analytics-plugin.version>2.0.0-SNAPSHOT</pdi-google-analytics-plugin.version>
+    <pdi-salesforce-plugin.version>2.0.0-SNAPSHOT</pdi-salesforce-plugin.version>
     <monet-db-bulk-loader-plugin.version>${project.version}</monet-db-bulk-loader-plugin.version>
     <yaml-input-plugin.version>${project.version}</yaml-input-plugin.version>
-    <pentaho-reporting-plugin.version>10.1.0.0-SNAPSHOT</pentaho-reporting-plugin.version>
+    <pentaho-reporting-plugin.version>2.0.0-SNAPSHOT</pentaho-reporting-plugin.version>
     <ms-access-plugin.version>${project.version}</ms-access-plugin.version>
     <get-file-sftp-plugin.version>${project.version}</get-file-sftp-plugin.version>
     <ftps-plugin.version>${project.version}</ftps-plugin.version>
@@ -47,15 +46,15 @@
     <random-cc-number-generator-plugin.version>${project.version}</random-cc-number-generator-plugin.version>
     <credit-card-validator-plugin.version>${project.version}</credit-card-validator-plugin.version>
     <mondrianinput-plugin.version>${project.version}</mondrianinput-plugin.version>
-    <pdi-sap-plugin.version>10.1.0.0-SNAPSHOT</pdi-sap-plugin.version>
+    <pdi-sap-plugin.version>2.0.0-SNAPSHOT</pdi-sap-plugin.version>
     <jms-streaming-plugin.version>${project.version}</jms-streaming-plugin.version>
     <pentaho-googledrive-vfs-plugin.version>${project.version}</pentaho-googledrive-vfs-plugin.version>
     <!-- Cassandra, TPT, Vertica and MongoDB plugins built locally (qa/build_local_deps.sh) -->
     <pentaho-cassandra-plugin.version>${local-jdk21.version}</pentaho-cassandra-plugin.version>
     <pdi-teradata-tpt-plugin-package.version>${local-jdk21.version}</pdi-teradata-tpt-plugin-package.version>
-    <pdi-platform-utils-plugin.version>10.1.0.0-SNAPSHOT</pdi-platform-utils-plugin.version>
+    <pdi-platform-utils-plugin.version>2.0.0-SNAPSHOT</pdi-platform-utils-plugin.version>
     <vertica-bulkloader-plugin.version>${local-jdk21.version}</vertica-bulkloader-plugin.version>
-    <pdi-pur-plugin.version>10.1.0.0-SNAPSHOT</pdi-pur-plugin.version>
+    <pdi-pur-plugin.version>2.0.0-SNAPSHOT</pdi-pur-plugin.version>
     <pentaho-mongodb-plugin.version>${local-jdk21.version}</pentaho-mongodb-plugin.version>
     <engine-configuration-plugin.version>${project.version}</engine-configuration-plugin.version>
     <metastore-locator-plugin.version>${project.version}</metastore-locator-plugin.version>
@@ -72,9 +71,9 @@
     <mail-plugin.version>${project.version}</mail-plugin.version>
     <!-- metaverse-plugin (lineage) built locally on commons-lang3 -->
     <pentaho-metaverse.version>${local-jdk21.version}</pentaho-metaverse.version>
-    <pdi-xml-plugin.version>10.1.0.0-SNAPSHOT</pdi-xml-plugin.version>
-    <pdi-json-plugin.version>10.1.0.0-SNAPSHOT</pdi-json-plugin.version>
-    <pdi-rest-plugin.version>10.1.0.0-SNAPSHOT</pdi-rest-plugin.version>
+    <pdi-xml-plugin.version>2.0.0-SNAPSHOT</pdi-xml-plugin.version>
+    <pdi-json-plugin.version>2.0.0-SNAPSHOT</pdi-json-plugin.version>
+    <pdi-rest-plugin.version>2.0.0-SNAPSHOT</pdi-rest-plugin.version>
     <get-repository-names-plugin.version>${project.version}</get-repository-names-plugin.version>
     <connected-to-repository-plugin.version>${project.version}</connected-to-repository-plugin.version>
     <export-repository-plugin.version>${project.version}</export-repository-plugin.version>
@@ -91,18 +90,6 @@
       <groupId>org.pentaho.di.plugins</groupId>
       <artifactId>pdi-core-plugins</artifactId>
       <version>${pdi-core-plugin.version}</version>
-      <type>zip</type>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>org.pentaho.di.plugins</groupId>
-      <artifactId>kettle-version-checker</artifactId>
-      <version>${kettle-version-checker.version}</version>
       <type>zip</type>
       <exclusions>
         <exclusion>

@@ -7,7 +7,7 @@
   <parent>
     <artifactId>drools</artifactId>
     <groupId>org.pentaho.di.plugins</groupId>
-    <version>10.1.0.0-SNAPSHOT</version>
+    <version>2.0.0-SNAPSHOT</version>
   </parent>
 
   <artifactId>kettle-drools5-core</artifactId>
@@ -18,7 +18,7 @@
     <timestamp>${maven.build.timestamp}</timestamp>
     <maven.build.timestamp.format>yyyy/MM/dd hh\:mm</maven.build.timestamp.format>
 
-    <pdi.version>10.1.0.0-SNAPSHOT</pdi.version>
+    <pdi.version>2.0.0-SNAPSHOT</pdi.version>
     <!-- 7.x: last line with the KIE API this plugin needs; fixes the drools-core advisories and drops protobuf -->
     <drools.version>7.74.1.Final</drools.version>
     <!-- 2.2.x/2.4.x reference java.lang.Compiler, removed in Java 21 -->

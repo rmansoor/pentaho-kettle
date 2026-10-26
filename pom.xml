@@ -6,7 +6,7 @@
 
   <groupId>org.pentaho.di</groupId>
   <artifactId>pdi</artifactId>
-  <version>10.1.0.0-SNAPSHOT</version>
+  <version>2.0.0-SNAPSHOT</version>
   <packaging>pom</packaging>
 
   <name>Pentaho Data Integration</name>
@@ -16,7 +16,7 @@
   <parent>
     <groupId>org.pentaho</groupId>
     <artifactId>pentaho-ce-jar-parent-pom</artifactId>
-    <version>10.1.0.0-SNAPSHOT</version>
+    <version>2.0.0-SNAPSHOT</version>
   </parent>
 
   <scm>
@@ -46,6 +46,9 @@
   </licenses>
 
   <properties>
+    <crosswalk.product.version>${project.version}</crosswalk.product.version>
+    <crosswalk.build>development</crosswalk.build>
+    <crosswalk.upstream.version>10.1</crosswalk.upstream.version>
     <maven.build.timestamp.format>yyyy-MM-dd hh.mm.ss</maven.build.timestamp.format>
     <!-- Java 21: packages PDI and its libraries reach into reflectively; same list as the launch scripts -->
     <jdk.add-opens.argLine>--add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.math=ALL-UNNAMED --add-opens=java.base/java.security=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-opens=java.base/sun.net.www.protocol.jar=ALL-UNNAMED --add-opens=java.base/sun.net.www.protocol.file=ALL-UNNAMED --add-opens=java.base/sun.net.www.protocol.ftp=ALL-UNNAMED --add-opens=java.base/sun.net.www.protocol.http=ALL-UNNAMED --add-opens=java.base/sun.net.www.protocol.https=ALL-UNNAMED --add-opens=java.base/sun.reflect.misc=ALL-UNNAMED --add-opens=java.management/javax.management=ALL-UNNAMED --add-opens=java.management/javax.management.openmbean=ALL-UNNAMED --add-opens=java.naming/com.sun.jndi.ldap=ALL-UNNAMED --add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED</jdk.add-opens.argLine>
@@ -73,14 +76,14 @@
     <!-- Pentaho dependencies -->
     <!-- Sibling Pentaho repos rebuilt locally for Java 21 / CVE remediation from ~/Developer/<repo>-10.1
          (branch 10.1-jdk21-cve); kettle pins their release version. See qa/build_local_deps.sh -->
-    <local-jdk21.version>10.1.0.0-jdk21-1</local-jdk21.version>
+    <local-jdk21.version>2.0.0-SNAPSHOT</local-jdk21.version>
     <!-- commons-xul core/swt/swing on commons-lang3 -->
     <commons-xul.version>${local-jdk21.version}</commons-xul.version>
     <!-- pentaho-metadata, pentaho-registry and mondrian on commons-lang3 -->
     <pentaho-metadata.version>${local-jdk21.version}</pentaho-metadata.version>
     <pentaho-registry.version>${local-jdk21.version}</pentaho-registry.version>
     <mondrian.version>${local-jdk21.version}</mondrian.version>
-    <pentaho-metastore.version>10.1.0.0-SNAPSHOT</pentaho-metastore.version>
+    <pentaho-metastore.version>2.0.0-SNAPSHOT</pentaho-metastore.version>
 
     <!-- Third-party dependencies -->
     <org.eclipse.swt.version>4.6</org.eclipse.swt.version>
@@ -102,7 +105,7 @@
     <!-- the reporting engine core rebuilt locally against POI 5 and OpenPDF; the other reporting jars stay
          ${pentaho-reporting.version} -->
     <classic-core.version>${local-jdk21.version}</classic-core.version>
-    <pentaho-reporting.version>10.1.0.0-SNAPSHOT</pentaho-reporting.version>
+    <pentaho-reporting.version>2.0.0-SNAPSHOT</pentaho-reporting.version>
     <!-- CVE-2025-46392: lineage opens its TinkerGraph without commons-configuration, which is no longer shipped;
          pentaho-metaverse api and plugin rebuilt locally on commons-lang3 -->
     <metaverse-api.version>${local-jdk21.version}</metaverse-api.version>
@@ -657,6 +660,9 @@
         <configuration>
           <archive>
             <manifestEntries>
+              <Implementation-Version>${crosswalk.product.version}</Implementation-Version>
+              <Implementation-Build>${crosswalk.build}</Implementation-Build>
+              <Implementation-Upstream>${crosswalk.upstream.version}</Implementation-Upstream>
               <Compile-Timestamp>${maven.build.timestamp}</Compile-Timestamp>
               <Compile-User>${user.name}</Compile-User>
               <Implementation-ProductID>${project.artifactId}</Implementation-ProductID>
