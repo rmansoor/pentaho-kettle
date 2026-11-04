@@ -287,6 +287,32 @@ public class BuildVersionUnitTest {
   }
 
   @Test
+  public void testProductVersionFileTakesPrecedence() throws Exception {
+    Manifest manifest = new Manifest();
+    manifest.getMainAttributes().putValue( "Implementation-Version", "2.0.0" );
+    manifest.getMainAttributes().putValue( "Implementation-Build", "kettle@abc123;tooling@def456" );
+    when( mockManifestGetter.getManifest() ).thenReturn( manifest );
+    try {
+      BuildVersion.productFile = "/org/pentaho/di/version/pdi-product-test.properties";
+      BuildVersion.refreshInstance();
+      assertEquals( "2.0.3", BuildVersion.getInstance().getVersion() );
+      assertEquals( "pentaho-kettle@0123abc;tooling@4567def", BuildVersion.getInstance().getRevision() );
+
+      BuildVersion.productFile = "/org/pentaho/di/version/pdi-product-unfiltered.properties";
+      BuildVersion.refreshInstance();
+      assertEquals( "2.0.0", BuildVersion.getInstance().getVersion() );
+      assertEquals( "kettle@abc123;tooling@def456", BuildVersion.getInstance().getRevision() );
+
+      BuildVersion.productFile = "/org/pentaho/di/version/no-such-file.properties";
+      BuildVersion.refreshInstance();
+      assertEquals( "2.0.0", BuildVersion.getInstance().getVersion() );
+    } finally {
+      BuildVersion.productFile = BuildVersion.PRODUCT_FILE;
+      BuildVersion.refreshInstance();
+    }
+  }
+
+  @Test
   public void testInitFromEnv() {
     String version = "envversion";
     String revision = "envrevision";
