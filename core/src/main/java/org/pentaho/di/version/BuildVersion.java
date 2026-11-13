@@ -22,9 +22,11 @@
 
 package org.pentaho.di.version;
 
+import java.io.InputStream;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.Properties;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 
@@ -50,6 +52,15 @@ public class BuildVersion {
   public static final String KETTLE_BUILD_DATE = "KETTLE_BUILD_DATE";
 
   public static final String KETTLE_BUILD_USER = "KETTLE_BUILD_USER";
+
+  /**
+   * The PDI product release, written by the assembly into data-integration/classes/ (on the launcher's
+   * classpath). Since Kettle is released as a component with its own version, the product version is the
+   * distribution's, not kettle-core's: this file, when present, takes precedence over kettle-core's manifest.
+   */
+  public static final String PRODUCT_FILE = "/pdi-product.properties";
+
+  protected static String productFile = PRODUCT_FILE;
 
   protected static ManifestGetter manifestGetter = new ManifestGetter();
 
@@ -110,6 +121,29 @@ public class BuildVersion {
         buildDate = XMLHandler.date2string( new Date() );
         buildUser = System.getProperty( "user.name" );
       }
+    }
+    loadProductVersion();
+  }
+
+  /** The product version and build of the distribution (PRODUCT_FILE), if it has one, over Kettle's own. */
+  private void loadProductVersion() {
+    try ( InputStream in = BuildVersion.class.getResourceAsStream( productFile ) ) {
+      if ( in == null ) {
+        return;
+      }
+      Properties product = new Properties();
+      product.load( in );
+      String productVersion = product.getProperty( "version" );
+      if ( productVersion == null || productVersion.isEmpty() || productVersion.contains( "${" ) ) {
+        return;   // not filtered (a development build): keep Kettle's
+      }
+      version = productVersion;
+      String build = product.getProperty( "build" );
+      if ( build != null && !build.isEmpty() && !build.contains( "${" ) ) {
+        revision = build;
+      }
+    } catch ( Exception e ) {
+      // unreadable: keep Kettle's version
     }
   }
 
