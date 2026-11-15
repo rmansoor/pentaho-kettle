@@ -1,0 +1,66 @@
+# Release this component when a change is merged into a SemVer branch: starts pdi-build's
+# component-release.yml (crosswalk-data/pdi-build), which builds this repository against PDI's released
+# components, gates the bump with japicmp, records and publishes it. Installed from pdi-build's
+# templates/release-on-merge.yml (tools/install_trigger.sh); edit it there.
+#
+# The bump: the merged pull request's label semver:major or semver:minor, else patch (the API gate refuses a
+# bump smaller than the change needs: add the label and merge again, or run component-release.yml by hand).
+# The reason: the pull request's title. A merge that changes no module (docs, CI files) releases nothing.
+name: Release on merge
+
+on:
+  push:
+    branches: ['feat/semantic-versioning-1.x', 'feat/semantic-versioning-2.x']
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Token for pdi-build
+        id: app
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.PDI_APP_ID }}
+          private-key: ${{ secrets.PDI_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: pdi-build
+
+      - name: Start the component release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          case "$BRANCH" in
+            *-1.x) LINE=9.4 ;;
+            *-2.x) LINE=10.1 ;;
+            *) echo "no PDI line for $BRANCH"; exit 1 ;;
+          esac
+          REPO="${GITHUB_REPOSITORY#*/}"
+          # the pull request this commit merged (none for a direct push)
+          PR="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null)][0] // empty')"
+          if [[ -n "$PR" ]]; then
+            LABELS="$(jq -r '[.labels[].name] | join(" ")' <<<"$PR")"
+            REASON="$(jq -r '.title' <<<"$PR") (#$(jq -r '.number' <<<"$PR"))"
+            TRIGGER="$(jq -r '.html_url' <<<"$PR")"
+          else
+            LABELS=""
+            REASON="$(head -1 <<<"$HEAD_MESSAGE")"
+            TRIGGER="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$SHA"
+          fi
+          BUMP=patch
+          [[ " $LABELS " == *" semver:minor "* ]] && BUMP=minor
+          [[ " $LABELS " == *" semver:major "* ]] && BUMP=major
+          echo "$REPO on line $LINE: $BUMP — $REASON"
+          GH_TOKEN="$APP_TOKEN" gh workflow run component-release.yml -R "$GITHUB_REPOSITORY_OWNER/pdi-build" \
+            -f line="$LINE" -f repo="$REPO" -f bump="$BUMP" -f reason="${REASON:0:200}" -f publish=true \
+            -f trigger="$TRIGGER"
+          echo "### Release of $REPO ($LINE, $BUMP) started in pdi-build — $REASON" >>"$GITHUB_STEP_SUMMARY"
+          echo "Follow it: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY_OWNER/pdi-build/actions/workflows/component-release.yml" >>"$GITHUB_STEP_SUMMARY"
