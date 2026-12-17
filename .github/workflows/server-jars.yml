@@ -87,13 +87,13 @@ jobs:
           </settings>
           EOF
 
-      # Only the modules patched on this branch are published. The PUR plugin's tests use its dependency modules' jars
-      # (kettle-core and the rest of the reactor), so build those from this branch first, then test the plugin itself.
+      # Only the PUR plugin is patched, so build and test just that module, against the Kettle jars (including the
+      # kettle-core/kettle-engine test jars its tests use) from the registry. Not "-am": that would rebuild the rest of
+      # the Kettle reactor, and building kettle-engine needs pentaho:metastore:jar:tests, which the registry lacks.
       - name: Build and test the PUR plugin (pdi-pur-plugin-core)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          .github/ci-mvn.sh -B -ntp -pl plugins/pur/core -am install -DskipTests
           .github/ci-mvn.sh -B -ntp -pl plugins/pur/core verify
 
       - name: Collect the jars and their POMs
