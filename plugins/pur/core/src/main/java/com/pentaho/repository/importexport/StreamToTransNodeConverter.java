@@ -112,7 +112,7 @@ public class StreamToTransNodeConverter implements Converter {
     if ( transMeta == null ) {
       return null;
     }
-    SharedObjectUtil.copySharedObjects( repository.getBowl(), transMeta, true );
+    SharedObjectGuard.copyForExport( repository.getBowl(), transMeta, true );
     String xml = XMLHandler.getXMLHeader() + transMeta.getXML();
     return new ByteArrayInputStream( xml.getBytes( StandardCharsets.UTF_8 ) );
   }
@@ -149,7 +149,7 @@ public class StreamToTransNodeConverter implements Converter {
       }
 
       TransDelegate delegate = new TransDelegate( repository, this.unifiedRepository );
-      SharedObjectUtil.moveAllSharedObjects( transMeta, repository.getBowl() );
+      SharedObjectGuard.applyInboundSharedObjects( transMeta, repository.getBowl() );
       SharedObjectUtil.patchDatabaseConnections( repository.getBowl(), transMeta );
       saveSharedObjects( repository, transMeta );
       return new NodeRepositoryFileData( delegate.elementToDataNode( transMeta ), bis.getCount() );

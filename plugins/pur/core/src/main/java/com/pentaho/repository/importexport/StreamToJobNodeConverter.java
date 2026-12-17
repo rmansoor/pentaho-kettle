@@ -115,7 +115,7 @@ public class StreamToJobNodeConverter implements Converter {
     if ( jobMeta == null ) {
       return null;
     }
-    SharedObjectUtil.copySharedObjects( repository.getBowl(), jobMeta, true );
+    SharedObjectGuard.copyForExport( repository.getBowl(), jobMeta, true );
     String xml = XMLHandler.getXMLHeader() + jobMeta.getXML();
     return new ByteArrayInputStream( xml.getBytes( StandardCharsets.UTF_8 ) );
   }
@@ -158,7 +158,7 @@ public class StreamToJobNodeConverter implements Converter {
           throw new ConverterException( missingPluginsException );
         }
         JobDelegate delegate = new JobDelegate( repository, this.unifiedRepository );
-        SharedObjectUtil.moveAllSharedObjects( jobMeta, repository.getBowl() );
+        SharedObjectGuard.applyInboundSharedObjects( jobMeta, repository.getBowl() );
         SharedObjectUtil.patchDatabaseConnections( repository.getBowl(), jobMeta );
         delegate.saveSharedObjects( jobMeta, null );
         return new NodeRepositoryFileData( delegate.elementToDataNode( jobMeta ), bis.getCount() );
