@@ -323,7 +323,7 @@ public class AddTransServlet extends BaseHttpServlet implements CartePluginInter
     } else {
       out.println( "<p>" );
       out.println( "<pre>" );
-      ex.printStackTrace( out );
+      out.println( Encode.forHtml( Const.getStackTracker( ex ) ) );
       out.println( "</pre>" );
     }
   }

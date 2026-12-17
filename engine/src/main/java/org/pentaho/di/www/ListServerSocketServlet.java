@@ -191,12 +191,13 @@ public class ListServerSocketServlet extends BaseHttpServlet implements CartePlu
       if ( !onlyOpen || ( onlyOpen && allocation.isAllocated() ) ) {
 
         out.println( allocation.getPort()
-          + " : Transformation=" + allocation.getTransformationName() + ", " + allocation.getSourceSlaveName()
-          + "/" + allocation.getSourceStepName() + "." + allocation.getSourceStepCopy() );
+          + " : Transformation=" + Encode.forHtml( allocation.getTransformationName() ) + ", "
+          + Encode.forHtml( allocation.getSourceSlaveName() ) + "/" + Encode.forHtml( allocation.getSourceStepName() )
+          + "." + Encode.forHtml( allocation.getSourceStepCopy() ) );
         out.println( " --> "
-          + allocation.getTargetSlaveName() + "/" + allocation.getTargetStepName() + "."
-          + allocation.getTargetStepCopy() );
-        out.println( " id=" + allocation.getClusterRunId() + ", allocated=" + allocation.isAllocated() );
+          + Encode.forHtml( allocation.getTargetSlaveName() ) + "/" + Encode.forHtml( allocation.getTargetStepName() )
+          + "." + Encode.forHtml( allocation.getTargetStepCopy() ) );
+        out.println( " id=" + Encode.forHtml( allocation.getClusterRunId() ) + ", allocated=" + allocation.isAllocated() );
         out.println( " time=" + allocation.getLastRequested() );
 
         out.println( "<br>" );

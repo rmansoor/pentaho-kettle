@@ -536,7 +536,7 @@ public class GetStatusServlet extends BaseHttpServlet implements CartePluginInte
 
       } catch ( Exception ex ) {
         out.println( "<pre>" );
-        ex.printStackTrace( out );
+        out.println( Encode.forHtml( Const.getStackTracker( ex ) ) );
         out.println( "</pre>" );
       }
 
@@ -617,7 +617,7 @@ public class GetStatusServlet extends BaseHttpServlet implements CartePluginInte
             + BaseMessages.getString( PKG, "GetStatusServlet.Parameter.RepositoryName" )
             + "</td> <td style=\"padding: 2px 10px 2px 10px\" class=\"cellTableCell cellTableEvenRowCell "
             + "cellTableLastColumn\">"
-            + repositoryName + "</td> </tr>" );
+            + Encode.forHtml( repositoryName ) + "</td> </tr>" );
 
         out.print( "</table>" );
 
@@ -629,7 +629,7 @@ public class GetStatusServlet extends BaseHttpServlet implements CartePluginInte
         out.print( "<div class=\"row\">" );
         out
           .println( "<i>"
-            + BaseMessages.getString( PKG, "GetStatusServlet.ConfigurationDetails.Advice", filename )
+            + BaseMessages.getString( PKG, "GetStatusServlet.ConfigurationDetails.Advice", Encode.forHtml( filename ) )
             + "</i>" );
         out.print( "</div>" );
         out.print( "</div>" );

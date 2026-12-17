@@ -225,7 +225,7 @@ public class PauseTransServlet extends BaseHttpServlet implements CartePluginInt
       } else {
         out.println( "<p>" );
         out.println( "<pre>" );
-        out.println( Const.getStackTracker( ex ) );
+        out.println( Encode.forHtml( Const.getStackTracker( ex ) ) );
         out.println( "</pre>" );
         response.setStatus( HttpServletResponse.SC_BAD_REQUEST );
       }

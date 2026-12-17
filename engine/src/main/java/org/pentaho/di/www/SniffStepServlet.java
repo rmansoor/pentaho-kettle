@@ -377,7 +377,7 @@ public class SniffStepServlet extends BaseHttpServlet implements CartePluginInte
               //
               out.print( "<tr><th>#</th>" );
               for ( ValueMetaInterface valueMeta : metaData.bufferRowMeta.getValueMetaList() ) {
-                out.print( "<th>" + valueMeta.getName() + "</th>" );
+                out.print( "<th>" + Encode.forHtml( valueMeta.getName() ) + "</th>" );
               }
               out.println( "</tr>" );
 
@@ -390,7 +390,7 @@ public class SniffStepServlet extends BaseHttpServlet implements CartePluginInte
                 for ( int v = 0; v < metaData.bufferRowMeta.size(); v++ ) {
                   ValueMetaInterface valueMeta = metaData.bufferRowMeta.getValueMeta( v );
                   Object valueData = rowData[v];
-                  out.println( "<td>" + valueMeta.getString( valueData ) + "</td>" );
+                  out.println( "<td>" + Encode.forHtml( valueMeta.getString( valueData ) ) + "</td>" );
                 }
                 out.println( "</tr>" );
               }
