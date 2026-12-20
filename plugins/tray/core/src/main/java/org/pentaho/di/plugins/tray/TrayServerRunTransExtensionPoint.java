@@ -27,7 +27,6 @@ import org.pentaho.di.core.extension.ExtensionPoint;
 import org.pentaho.di.core.extension.ExtensionPointInterface;
 import org.pentaho.di.core.logging.LogChannelInterface;
 import org.pentaho.di.trans.Trans;
-import org.pentaho.metastore.api.IMetaStore;
 
 /**
  * A server run starts only pipelines of its package. Kettle tries a file on this worker when a pipeline it is told to
@@ -39,16 +38,16 @@ public class TrayServerRunTransExtensionPoint implements ExtensionPointInterface
 
   @Override
   public void callExtensionPoint( LogChannelInterface log, Object object ) throws KettleException {
-    if ( object instanceof Trans trans && trans.getTransMeta() != null && ServerRunRepository.isForeign(
-      trans.getTransMeta().getRepository(), trans.getTransMeta().getObjectId() ) ) {
-      throw new KettleException( "The transformation " + trans.getTransMeta().getName() + " isn't in the package the Pentaho Server "
+    ServerRunRepository owner = object instanceof Trans ? ServerRunRepository.ownerOf( object ) : null;
+    if ( owner == null ) {
+      return;
+    }
+    Trans trans = (Trans) object;
+    if ( owner.isForeign( trans.getTransMeta() ) ) {
+      ServerRunRepository.failCaller( trans.getParentTrans(), trans );
+      throw new KettleException( "The transformation " + trans.getName() + " isn't in the package the Pentaho Server "
         + "sent for this run, so it doesn't start" );
     }
-    if ( object instanceof Trans trans && trans.getTransMeta() != null ) {
-      IMetaStore own = ServerRunRepository.metaStoreOf( trans.getTransMeta().getRepository() );
-      if ( own != null ) {
-        trans.setMetaStore( own ); // not this worker's
-      }
-    }
+    trans.setMetaStore( owner.metaStore() ); // not this worker's
   }
 }

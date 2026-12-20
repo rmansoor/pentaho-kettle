@@ -26,11 +26,16 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
+import org.pentaho.di.base.AbstractMeta;
 import org.pentaho.di.core.Const;
 import org.pentaho.di.core.KettleVariablesList;
 import org.pentaho.di.core.bowl.BaseBowl;
@@ -42,6 +47,7 @@ import org.pentaho.di.core.util.EnvUtil;
 import org.pentaho.di.core.variables.VariableSpace;
 import org.pentaho.di.core.variables.Variables;
 import org.pentaho.di.core.xml.XMLHandler;
+import org.pentaho.di.job.Job;
 import org.pentaho.di.job.JobMeta;
 import org.pentaho.di.repository.ObjectId;
 import org.pentaho.di.repository.Repository;
@@ -50,7 +56,9 @@ import org.pentaho.di.repository.RepositoryDirectoryInterface;
 import org.pentaho.di.repository.StringObjectId;
 import org.pentaho.di.shared.MemorySharedObjectsIO;
 import org.pentaho.di.shared.SharedObjectsIO;
+import org.pentaho.di.trans.Trans;
 import org.pentaho.di.trans.TransMeta;
+import org.pentaho.di.trans.step.StepMetaDataCombi;
 import org.pentaho.metastore.api.IMetaStore;
 import org.pentaho.metastore.stores.memory.MemoryMetaStore;
 import org.w3c.dom.Document;
@@ -96,17 +104,84 @@ final class ServerRunRepository implements InvocationHandler {
     return handler.self;
   }
 
-  /** The empty metastore of a server run, or null when the repository is another one. */
-  static IMetaStore metaStoreOf( Repository repository ) {
+  private static ServerRunRepository of( Repository repository ) {
     return repository != null && Proxy.isProxyClass( repository.getClass() )
-      && Proxy.getInvocationHandler( repository ) instanceof ServerRunRepository mine ? mine.metaStore : null;
+      && Proxy.getInvocationHandler( repository ) instanceof ServerRunRepository mine ? mine : null;
   }
 
-  /** Whether a pipeline belongs to a server run but was loaded from somewhere else than its package. */
-  static boolean isForeign( Repository repository, ObjectId id ) {
-    return repository != null && Proxy.isProxyClass( repository.getClass() )
-      && Proxy.getInvocationHandler( repository ) instanceof ServerRunRepository mine
-      && ( id == null || !mine.run.pipelines().containsKey( id.getId() ) );
+  /**
+   * The server run that a Trans or Job belongs to, or null. What started it decides, all the way up, and not only its own
+   * repository: Kettle doesn't pass the repository on to everything it loads. The topmost one counts.
+   */
+  static ServerRunRepository ownerOf( Object run ) {
+    Set<Object> seen = Collections.newSetFromMap( new IdentityHashMap<>() );
+    Deque<Object> next = new ArrayDeque<>();
+    ServerRunRepository owner = null;
+    for ( Object at = run; at != null; at = next.poll() ) {
+      if ( !seen.add( at ) ) {
+        continue;
+      }
+      ServerRunRepository mine = null;
+      if ( at instanceof Trans t ) {
+        mine = first( of( t.getTransMeta() == null ? null : t.getTransMeta().getRepository() ), of( t.getRepository() ) );
+        add( next, t.getParentTrans(), t.getParentJob() );
+      } else if ( at instanceof Job j ) {
+        mine = first( of( j.getJobMeta() == null ? null : j.getJobMeta().getRepository() ), of( j.getRep() ) );
+        add( next, j.getParentJob(), j.getParentTrans() );
+      }
+      owner = first( mine, owner );
+    }
+    return owner;
+  }
+
+  private static ServerRunRepository first( ServerRunRepository a, ServerRunRepository b ) {
+    return a == null ? b : a;
+  }
+
+  private static void add( Deque<Object> next, Object... parents ) {
+    for ( Object parent : parents ) {
+      if ( parent != null ) {
+        next.add( parent );
+      }
+    }
+  }
+
+  /**
+   * An executor step only logs that a pipeline it calls didn't start, and its transformation would end as a success. A
+   * refused one must fail it, so the step gets an error.
+   */
+  static void failCaller( Trans parent, Object refused ) {
+    if ( parent == null || parent.getSteps() == null ) {
+      return;
+    }
+    Set<String> callers = new TreeSet<>();
+    collect( parent.getActiveSubtransformations(), refused, callers );
+    collect( parent.getActiveSubjobs(), refused, callers );
+    for ( StepMetaDataCombi step : parent.getSteps() ) {
+      if ( callers.contains( step.stepname ) ) {
+        step.step.setErrors( Math.max( 1, step.step.getErrors() ) );
+      }
+    }
+  }
+
+  private static void collect( Map<String, ?> children, Object child, Set<String> steps ) {
+    if ( children != null ) {
+      children.forEach( ( step, at ) -> {
+        if ( at == child ) {
+          steps.add( step );
+        }
+      } );
+    }
+  }
+
+  IMetaStore metaStore() {
+    return metaStore;
+  }
+
+  /** Whether a pipeline that this run is about to start didn't come from its package. */
+  boolean isForeign( AbstractMeta meta ) {
+    return meta == null || of( meta.getRepository() ) != this || meta.getObjectId() == null
+      || !run.pipelines().containsKey( meta.getObjectId().getId() );
   }
 
   /** The run's main pipeline: a TransMeta or a JobMeta. */

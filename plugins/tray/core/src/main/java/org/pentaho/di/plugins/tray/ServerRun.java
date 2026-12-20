@@ -115,6 +115,10 @@ final class ServerRun {
     if ( limit != null ) {
       limit.cancel( false );
     }
+    if ( !RunMasks.isInstalled() ) {
+      log.logError( "Something on this worker replaced the log filter during the run " + content.runId() + ": its passwords "
+        + "may be in Kettle's log in plain text. Delete that log, change the passwords, and remove the plugin that does it" );
+    }
     try {
       ServerRunFiles.delete( temp );
     } catch ( IOException e ) {

@@ -43,26 +43,27 @@ public class TrayServerRunJobExtensionPoint implements ExtensionPointInterface {
 
   @Override
   public void callExtensionPoint( LogChannelInterface log, Object object ) throws KettleException {
-    if ( object instanceof Job job && job.getJobMeta() != null && ServerRunRepository.isForeign(
-      job.getJobMeta().getRepository(), job.getJobMeta().getObjectId() ) ) {
-      throw new KettleException( "The job " + job.getJobMeta().getName() + " isn't in the package the Pentaho Server "
+    ServerRunRepository owner = object instanceof Job ? ServerRunRepository.ownerOf( object ) : null;
+    if ( owner == null ) {
+      return;
+    }
+    Job job = (Job) object;
+    if ( owner.isForeign( job.getJobMeta() ) ) {
+      ServerRunRepository.failCaller( job.getParentTrans(), job );
+      throw new KettleException( "The job " + job.getJobname() + " isn't in the package the Pentaho Server "
         + "sent for this run, so it doesn't start" );
     }
-    if ( object instanceof Job job && job.getJobMeta() != null ) {
-      IMetaStore own = ServerRunRepository.metaStoreOf( job.getJobMeta().getRepository() );
-      if ( own != null ) {
-        job.addJobEntryListener( new JobEntryListener() {
-          @Override
-          public void beforeExecution( Job j, JobEntryCopy copy, JobEntryInterface entry ) {
-            entry.setMetaStore( own ); // Kettle has just given it this worker's
-          }
-
-          @Override
-          public void afterExecution( Job j, JobEntryCopy copy, JobEntryInterface entry, Result result ) {
-            // nothing to do
-          }
-        } );
+    IMetaStore own = owner.metaStore();
+    job.addJobEntryListener( new JobEntryListener() {
+      @Override
+      public void beforeExecution( Job j, JobEntryCopy copy, JobEntryInterface entry ) {
+        entry.setMetaStore( own ); // Kettle has just given it this worker's
       }
-    }
+
+      @Override
+      public void afterExecution( Job j, JobEntryCopy copy, JobEntryInterface entry, Result result ) {
+        // nothing to do
+      }
+    } );
   }
 }

@@ -59,6 +59,21 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 /** Server runs with the real engine, from packages made here. */
 public class ServerRunTest {
 
+  /** Every transformation whose steps start, in any way. */
+  @ExtensionPoint( id = "TestStarted", extensionPointId = "TransformationStartThreads", description = "" )
+  public static class Started implements org.pentaho.di.core.extension.ExtensionPointInterface {
+    static final List<Trans> ALL = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    @Override
+    public void callExtensionPoint( org.pentaho.di.core.logging.LogChannelInterface log, Object o ) {
+      ALL.add( (Trans) o );
+    }
+
+    static List<Trans> named( String name ) {
+      return ALL.stream().filter( t -> name.equals( t.getTransMeta().getName() ) ).toList();
+    }
+  }
+
   @ClassRule
   public static TemporaryFolder tmp = new TemporaryFolder();
 
@@ -85,7 +100,12 @@ public class ServerRunTest {
       + connection( "OnlyHere", "worker-own" ) + "</sharedobjects>" );
     System.setProperty( "KETTLE_HOME", home.toString() );
     KettleEnvironment.init( false );
-    for ( Class<?> c : new Class<?>[] { TrayServerRunTransExtensionPoint.class, TrayServerRunJobExtensionPoint.class } ) {
+    org.pentaho.di.core.plugins.StepPluginType.getInstance().handlePluginAnnotation(
+      org.pentaho.di.trans.steps.metainject.MetaInjectMeta.class,
+      org.pentaho.di.trans.steps.metainject.MetaInjectMeta.class.getAnnotation( org.pentaho.di.core.annotations.Step.class ),
+      new java.util.ArrayList<>(), false, null );
+    for ( Class<?> c : new Class<?>[] { TrayServerRunTransExtensionPoint.class, TrayServerRunJobExtensionPoint.class,
+      TrayServerRunEntryExtensionPoint.class, Started.class } ) {
       ExtensionPoint a = c.getAnnotation( ExtensionPoint.class );
       ExtensionPointPluginType.getInstance().registerCustom( c, "x", a.id(), a.extensionPointId(), a.description(), null );
     }
@@ -105,6 +125,7 @@ public class ServerRunTest {
 
   @Before
   public void setUp() {
+    Started.ALL.clear();
     transformations = new TransformationMap();
     transformations.setSlaveServerConfig( new SlaveServerConfig() );
     jobs = new JobMap();
@@ -314,6 +335,302 @@ public class ServerRunTest {
     assertTrue( log, j.getErrors() > 0 );
     assertFalse( log, log.contains( "from-the-workers-disk" ) );
     assertTrue( log, log.contains( "isn't in the package" ) );
+  }
+
+  // ---------------------------------------------------------------- every way to call a pipeline
+
+  private static final String[] SHOWN = { "child", "worker=[${" + WORKER_SETTING + "}]", "home=[${user.home}]",
+    "tmp=${java.io.tmpdir}" };
+
+  /** A pipeline that the given kind of step can call. */
+  private static String child( String calledBy ) {
+    String t = trans( "child", "", SHOWN );
+    String rows = t.substring( t.indexOf( "<step><name>rows" ), t.indexOf( "<step><name>vars" ) );
+    switch ( calledBy ) {
+      case "Mapping":
+      case "SimpleMapping":
+        return t.replace( rows, "<step><name>rows</name><type>MappingInput</type><copies>1</copies><fields>"
+          + "<select_unspecified>N</select_unspecified></fields></step><step><name>out</name><type>MappingOutput</type>"
+          + "<copies>1</copies></step>" ).replace( "</order>", "<hop><from>log</from><to>out</to><enabled>Y</enabled></hop></order>" );
+      case "SingleThreader":
+        return t.replace( rows, "<step><name>rows</name><type>Injector</type><copies>1</copies><fields/></step>" );
+      case "JobExecutor":
+        return null;
+      default:
+        return t;
+    }
+  }
+
+  private static final String[] STEPS =
+    { "TransExecutor", "JobExecutor", "Mapping", "SimpleMapping", "SingleThreader", "MetaInject" };
+
+  private static String byFile( String path ) {
+    return "<specification_method>filename</specification_method><filename>" + path + "</filename>";
+  }
+
+  private static String byName( String path ) {
+    int slash = path.lastIndexOf( '/' );
+    String name = path.substring( slash + 1 );
+    String folder = path.substring( 0, slash );
+    return "<specification_method>rep_name</specification_method><trans_name>" + name + "</trans_name><transname>" + name
+      + "</transname><job_name>" + name + "</job_name><jobname>" + name + "</jobname><directory_path>" + folder
+      + "</directory_path><directory>" + folder + "</directory>";
+  }
+
+  /** One row into a step that calls a pipeline. */
+  private static String caller( String step, String call, String more ) {
+    return "<transformation><info><name>caller</name></info><order><hop><from>one</from><to>call</to><enabled>Y</enabled>"
+      + "</hop></order><step><name>one</name><type>RowGenerator</type><copies>1</copies><fields><field><name>a</name>"
+      + "<type>String</type><nullif>1</nullif><length>-1</length><precision>-1</precision></field></fields><limit>1</limit>"
+      + "<never_ending>N</never_ending></step><step><name>call</name><type>" + step + "</type><copies>1</copies>" + call
+      + "<group_size>1</group_size><batch_size>1</batch_size><inject_step>rows</inject_step><retrieve_step>log</retrieve_step>"
+      + "<mappings>" + ( step.contains( "Mapping" ) ? "<input><mapping><main_path>Y</main_path></mapping></input><output><mapping>"
+      + "<main_path>Y</main_path></mapping></output><parameters><inherit_all_vars>Y</inherit_all_vars></parameters>" : more )
+      + "</mappings><parameters><inherit_all_vars>Y</inherit_all_vars><pass_all_parameters>Y</pass_all_parameters></parameters>"
+      + ( step.equals( "MetaInject" ) ? "" : more ) + "</step></transformation>";
+  }
+
+  /** Runs to the end, whether Kettle gives up while preparing or later; the log and the errors of the main pipeline. */
+  private String failed() throws Exception {
+    String log;
+    long errors;
+    if ( "job".equals( next.kind() ) ) {
+      Job j = runJob();
+      errors = j.getErrors() + ( j.getResult() == null ? 0 : j.getResult().getNrErrors() );
+      log = log( j.getLogChannelId() );
+    } else {
+      try {
+        start();
+      } catch ( KettleException e ) {
+        assertNotNull( e ); // a step that calls the pipeline while it is prepared
+      }
+      Trans t = transformations.getTransformation( transformations.getTransformationObjects().get( 0 ) );
+      waitFor( () -> t.isFinishedOrStopped() || !t.isRunning() && !t.isPreparing() );
+      errors = t.getErrors() + ( t.isRunning() || !t.isFinished() ? 1 : 0 );
+      log = log( t.getLogChannelId() );
+      transformations.removeTransformation( transformations.getTransformationObjects().get( 0 ) );
+    }
+    assertTrue( log, errors > 0 );
+    return log;
+  }
+
+  private void assertIsolated( String what, int times ) {
+    List<Trans> started = Started.named( "child" );
+    assertEquals( what, times, started.size() );
+    for ( Trans t : started ) {
+      String log = log( t.getLogChannelId() );
+      assertTrue( what + log, log.contains( "worker=[]" ) );
+      assertTrue( what + log, log.contains( "home=[]" ) );
+      assertTrue( what + log, log.contains( "tmp=" + ServerRunFiles.inKettleHome( "w1" ) ) );
+      assertTrue( what, t.getMetaStore() instanceof org.pentaho.metastore.stores.memory.MemoryMetaStore );
+      org.junit.Assert.assertSame( what, ServerRunRepository.ownerOf( t ).metaStore(), t.getMetaStore() );
+    }
+  }
+
+  @Test
+  public void everyStepThatCallsAPipelineRunsThePackagesOneIsolated() throws Exception {
+    for ( String step : STEPS ) {
+      for ( boolean named : new boolean[] { false, true } ) {
+        Started.ALL.clear();
+        boolean job = step.equals( "JobExecutor" );
+        String path = job ? "/home/suzy/child.kjb" : "/home/suzy/child.ktr";
+        Map<String, String> files = new HashMap<>( Map.of( "/home/suzy/main.ktr",
+          caller( step, named ? byName( path ) : byFile( path ), "" ), path, job ? job( byFile( "/home/suzy/inner.ktr" ) ) : child( step ) ) );
+        if ( job ) {
+          files.put( "/home/suzy/inner.ktr", child( "TRANS" ) );
+        }
+        next = pack( "transformation", "/home/suzy/main.ktr", files, Map.of() );
+        Trans t = runTrans();
+        assertEquals( step + log( t.getLogChannelId() ), 0, t.getErrors() );
+        assertIsolated( step + ( named ? " by name " : " by file " ), 1 );
+        assertNoTempFolders();
+      }
+    }
+  }
+
+  @Test
+  public void noStepRunsAFileOfThisWorker() throws Exception {
+    for ( String step : STEPS ) {
+      boolean job = step.equals( "JobExecutor" );
+      Path folder = tmp.newFolder().toPath();
+      Path file = folder.resolve( job ? "child.kjb" : "child.ktr" );
+      Files.writeString( folder.resolve( "inner.ktr" ), child( "TRANS" ) );
+      Files.writeString( file, job ? job( byFile( folder.resolve( "inner.ktr" ).toString() ) ) : child( step ) );
+      for ( String call : new String[] { byFile( file.toString() ), byFile( "file://" + file ), byName( file.toString() ) } ) {
+        Started.ALL.clear();
+        next = pack( "transformation", "/main.ktr", Map.of( "/main.ktr", caller( step, call, "" ) ), Map.of() );
+        String log = failed();
+        assertTrue( step + call + log, Started.named( "child" ).isEmpty() );
+        assertTrue( step + call + log, log.contains( "isn't in the package" ) || step.equals( "MetaInject" ) && call.equals( byName( file.toString() ) ) );
+        assertNoTempFolders();
+      }
+    }
+  }
+
+  private static String jobCalling( String type, String call ) {
+    return job( call ).replace( "<type>TRANS</type>", "<type>" + type + "</type>" );
+  }
+
+  @Test
+  public void noEntryRunsAFileOfThisWorker() throws Exception {
+    Path folder = tmp.newFolder().toPath();
+    Files.writeString( folder.resolve( "child.ktr" ), child( "TRANS" ) );
+    Files.writeString( folder.resolve( "child.kjb" ), job( byFile( folder.resolve( "child.ktr" ).toString() ) ).replace( "<name>main", "<name>called" ) );
+    for ( String type : new String[] { "TRANS", "JOB" } ) {
+      String file = folder.resolve( type.equals( "JOB" ) ? "child.kjb" : "child.ktr" ).toString();
+      for ( String call : new String[] { byFile( file ), byFile( "file://" + file ), byName( file ), byName( "file://" + file ) } ) {
+        Started.ALL.clear();
+        next = pack( "job", "/main.kjb", Map.of( "/main.kjb", jobCalling( type, call ) ), Map.of() );
+        String log = failed();
+        assertTrue( type + call + log, Started.ALL.isEmpty() );
+        // By a plain name Kettle looks only in the repository.
+        assertTrue( type + call + log, log.contains( "isn't in the package" ) || call.equals( byName( file ) ) );
+        assertNoTempFolders();
+      }
+    }
+  }
+
+  @Test
+  public void anEntryRunsAJobOfThePackageIsolated() throws Exception {
+    next = pack( "job", "/main.kjb", Map.of( "/main.kjb", jobCalling( "JOB", byFile( "/a/child.kjb" ) ), "/a/child.kjb",
+      job( byFile( "/a/child.ktr" ) ).replace( "<name>main", "<name>called" ), "/a/child.ktr", child( "TRANS" ) ), Map.of() );
+    Job j = runJob();
+    assertEquals( log( j.getLogChannelId() ), 0, j.getErrors() );
+    assertIsolated( "JOB", 1 );
+  }
+
+  /** Kettle doesn't pass the repository on to everything it loads: what started it decides. */
+  @Test
+  public void aChildWithoutARepositoryStillBelongsToTheRun() throws Exception {
+    Repository rep = ServerRunRepository.of( pack( "transformation", "/load.ktr",
+      Map.of( "/load.ktr", trans( "load", "", "x" ) ), Map.of() ), tmp.newFolder().toPath() );
+    Trans parent = new Trans( (TransMeta) ServerRunRepository.main( rep ) );
+    new TrayServerRunTransExtensionPoint().callExtensionPoint( parent.getLogChannel(), parent );
+    org.pentaho.di.job.JobMeta noRepository = new org.pentaho.di.job.JobMeta();
+    Job between = new Job( null, noRepository );
+    between.setParentTrans( parent );
+    Trans child = new Trans( new TransMeta() );
+    child.setParentJob( between );
+    refused( new TrayServerRunTransExtensionPoint(), child );
+    refused( new TrayServerRunJobExtensionPoint(), between );
+    Trans onlyParent = new Trans( new TransMeta() );
+    onlyParent.setParentTrans( parent );
+    refused( new TrayServerRunTransExtensionPoint(), onlyParent );
+    // The path of a package's pipeline doesn't help without the repository it came from.
+    onlyParent.getTransMeta().setObjectId( new org.pentaho.di.repository.StringObjectId( "/load.ktr" ) );
+    refused( new TrayServerRunTransExtensionPoint(), onlyParent );
+    // Other runs of this Carte aren't touched.
+    Trans other = new Trans( new TransMeta() );
+    new TrayServerRunTransExtensionPoint().callExtensionPoint( other.getLogChannel(), other );
+    assertNull( ServerRunRepository.ownerOf( other ) );
+  }
+
+  private static void refused( org.pentaho.di.core.extension.ExtensionPointInterface point, Object run ) {
+    try {
+      point.callExtensionPoint( new org.pentaho.di.core.logging.LogChannel( "t" ), run );
+      fail( "started" );
+    } catch ( KettleException e ) {
+      assertTrue( e.getMessage(), e.getMessage().contains( "isn't in the package" ) );
+    }
+  }
+
+  private static final String INJECT = "<mapping><target_step_name>vars</target_step_name><target_attribute_key>VARIABLE"
+    + "</target_attribute_key><target_detail>Y</target_detail><source_field>filled " + String.join( " ", SHOWN )
+    + "</source_field></mapping>";
+
+  @Test
+  public void metadataInjectionRunsTheFilledTemplateIsolated() throws Exception {
+    next = pack( "transformation", "/main.ktr", Map.of( "/main.ktr", caller( "MetaInject", byFile( "/child.ktr" ), INJECT ),
+      "/child.ktr", trans( "child", "", "template" ) ), Map.of() );
+    Trans t = runTrans();
+    assertEquals( log( t.getLogChannelId() ), 0, t.getErrors() );
+    assertIsolated( "filled", 1 );
+    String log = log( Started.named( "child" ).get( 0 ).getLogChannelId() );
+    assertTrue( log, log.contains( "filled child" ) && !log.contains( "template" ) );
+  }
+
+  /** The filled template can be saved: not in the package's repository, and as a file it isn't the package's. */
+  @Test
+  public void aFilledTemplateThatWasSavedIsntRun() throws Exception {
+    String save = byFile( "/child.ktr" ) + "<target_file>${java.io.tmpdir}/filled.ktr</target_file><no_execution>Y</no_execution>";
+    Map<String, String> files = Map.of( "/main.kjb", job( byFile( "/fill.ktr" ) ).replace( "</entries>",
+        entry( "filled", "TRANS", byFile( "${java.io.tmpdir}/filled.ktr" ), 250 ) + "</entries>" ).replace( "</hops>",
+        "<hop><from>call</from><to>filled</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation>"
+          + "<unconditional>N</unconditional></hop></hops>" ),
+      "/fill.ktr", caller( "MetaInject", save, INJECT ), "/child.ktr", child( "MetaInject" ) );
+    next = pack( "job", "/main.kjb", files, Map.of() );
+    String log = failed();
+    assertTrue( log, log.contains( "can't use the repository" ) );
+    next = pack( "job", "/main.kjb", files,
+      Map.of( "variables", Map.of( "KETTLE_COMPATIBILITY_MDI_INJECTED_FILE_ALWAYS_IN_FILESYSTEM", "Y" ) ) );
+    log = failed();
+    assertTrue( log, log.contains( "The transformation filled isn't in the package" ) || log.contains( "The transformation child isn't in the package" ) );
+    assertTrue( Started.named( "child" ).isEmpty() && Started.named( "filled" ).isEmpty() );
+    assertNoTempFolders();
+  }
+
+  @Test
+  public void nothingIsSentToAnotherServerOrACluster() throws Exception {
+    java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+    com.sun.net.httpserver.HttpServer other = com.sun.net.httpserver.HttpServer.create(
+      new java.net.InetSocketAddress( "127.0.0.1", 0 ), 0 );
+    other.createContext( "/", x -> {
+      calls.incrementAndGet();
+      x.sendResponseHeaders( 404, -1 );
+      x.close();
+    } );
+    other.start();
+    try {
+      String servers = "<slaveservers><slaveserver><name>other</name><hostname>127.0.0.1</hostname><port>"
+        + other.getAddress().getPort() + "</port><username>u</username><password>p</password><master>Y</master></slaveserver></slaveservers>";
+      for ( String type : new String[] { "TRANS", "JOB" } ) {
+        for ( String where : new String[] { "<slave_server_name>other</slave_server_name>", "<slave_server_name>${S}</slave_server_name>",
+          "<cluster>Y</cluster>", "<run_configuration>Elsewhere</run_configuration>", "<run_configuration>${C}</run_configuration>" } ) {
+          if ( type.equals( "JOB" ) && where.contains( "cluster" ) ) {
+            continue; // there is no such setting
+          }
+          next = pack( "job", "/main.kjb", Map.of( "/main.kjb", jobCalling( type,
+              byFile( type.equals( "JOB" ) ? "/child.kjb" : "/child.ktr" ) + where ).replace( "<entries>", servers + "<entries>" ),
+            "/child.ktr", child( "TRANS" ), "/child.kjb",
+              job( byFile( "/child.ktr" ) ).replace( "<name>main", "<name>called" ) ),
+            Map.of( "variables", Map.of( "S", "other", "C", "Elsewhere" ) ) );
+          String log = failed();
+          assertTrue( type + where + log, log.contains( "stays on the worker" ) );
+          assertTrue( type + where, Started.ALL.isEmpty() );
+          assertEquals( type + where, 0, calls.get() );
+          assertNoTempFolders();
+        }
+      }
+    } finally {
+      other.stop( 0 );
+    }
+    for ( String local : new String[] { "Pentaho local", "${C}" } ) {
+      Started.ALL.clear();
+      next = pack( "job", "/main.kjb", Map.of( "/main.kjb", job( byFile( "/child.ktr" ) + "<run_configuration>" + local
+        + "</run_configuration>" ), "/child.ktr", child( "TRANS" ) ), Map.of( "variables", Map.of( "C", "Pentaho local" ) ) );
+      Job j = runJob();
+      assertEquals( log( j.getLogChannelId() ), 0, j.getErrors() );
+      assertIsolated( local, 1 );
+    }
+  }
+
+  @Test
+  public void aFilterReplacedDuringTheRunIsReported() throws Exception {
+    for ( boolean replaced : new boolean[] { false, true } ) {
+      ServerRun run = ServerRun.prepare( pack( "transformation", "/load.ktr", Map.of( "/load.ktr", trans( "load", "", "x" ) ),
+        Map.of() ), tmp.newFolder().toPath(), new org.pentaho.di.core.logging.LogChannel( "t" ) );
+      int from = KettleLogStore.getLastBufferLineNr();
+      if ( replaced ) {
+        KettleLogStore.getAppender().setFilter( e -> e );
+      }
+      try {
+        run.ended();
+      } finally {
+        RunMasks.install();
+      }
+      assertEquals( replaced, KettleLogStore.getAppender().getBuffer( null, true, from ).toString()
+        .contains( "replaced the log filter during the run " + RUN ) );
+    }
   }
 
   @Test
