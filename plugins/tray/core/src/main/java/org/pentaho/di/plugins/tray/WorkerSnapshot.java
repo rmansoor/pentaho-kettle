@@ -176,6 +176,10 @@ public class WorkerSnapshot {
     this.pluginsRead = false;
   }
 
+  WorkerRunKeys runKeys() {
+    return runKeys;
+  }
+
   /** The keys to offer Tray for runs of the Pentaho Server; null for none. */
   void setRunKeys( WorkerRunKeys runKeys ) {
     this.runKeys = runKeys;

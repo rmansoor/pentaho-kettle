@@ -73,6 +73,7 @@ public class WorkerRunKeysTest {
 
   @BeforeClass
   public static void initEncr() throws KettleException {
+    org.pentaho.di.core.logging.KettleLogStore.init();
     PluginRegistry.addPluginType( TwoWayPasswordEncoderPluginType.getInstance() );
     PluginRegistry.init();
     Encr.init( Const.NVL( EnvUtil.getSystemProperty( Const.KETTLE_PASSWORD_ENCODER_PLUGIN ), "Kettle" ) );

@@ -79,9 +79,9 @@ public final class WorkerRunKeys {
     this.signing = signing;
   }
 
-  /** {@code $KETTLE_HOME/.kettle/tray-run-keys}. */
-  public static Path fileInKettleHome() {
-    return Paths.get( Const.getKettleDirectory(), FILE_NAME );
+  /** {@code $KETTLE_HOME/.kettle/tray-run-keys-<worker>}: several Cartes can share one Kettle home. */
+  public static Path fileInKettleHome( String workerId ) {
+    return Paths.get( Const.getKettleDirectory(), FILE_NAME + "-" + ServerRunFiles.fileName( workerId ) );
   }
 
   /**

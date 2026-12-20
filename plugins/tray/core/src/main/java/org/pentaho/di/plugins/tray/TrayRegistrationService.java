@@ -120,7 +120,8 @@ public class TrayRegistrationService {
     String version = PdiVersion.get();
     LogChannelInterface log = new LogChannel( LOG_CHANNEL );
     WorkerSnapshot snapshot = new WorkerSnapshot( config, slaveServer, new CarteRunSource( transformations, jobs ) );
-    offerRunKeys( config, snapshot, WorkerRunKeys.fileInKettleHome(), log );
+    ServerRunFiles.clear( ServerRunFiles.inKettleHome( config.getWorkerId() ), log );
+    offerRunKeys( config, snapshot, WorkerRunKeys.fileInKettleHome( config.getWorkerId() ), log );
     return new TrayRegistrationService( config, snapshot,
       new TrayClient( config, version ), executor, new Backoff(), log, TimeUnit.SECONDS,
       TrayWorkerSecretStore.inKettleHome() );
@@ -135,14 +136,23 @@ public class TrayRegistrationService {
       return;
     }
     try {
+      RunMasks.install();
       WorkerRunKeys keys = WorkerRunKeys.loadOrCreate( file );
       snapshot.setRunKeys( keys );
       log.logBasic( "This worker takes runs of the Pentaho Server only, from " + config.getPentahoServers()
         + ". Fingerprint of its keys, to compare in Tray before approving it: " + keys.fingerprint() );
+    } catch ( LinkageError e ) {
+      log.logError( "This worker can't take runs of the Pentaho Server: its Kettle can't hide passwords in logs. Use the "
+        + "Kettle that belongs to the server" );
     } catch ( IOException e ) {
       log.logError( "This worker can't take runs of the Pentaho Server: its keys in " + file + " can't be used: "
         + e.getMessage() + ". Without that file it makes new keys, and an administrator must approve them in Tray" );
     }
+  }
+
+  /** This worker's keys for runs of the Pentaho Server, or null. */
+  WorkerRunKeys runKeys() {
+    return snapshot.runKeys();
   }
 
   /** Whether this worker refuses every job that isn't a run of the Pentaho Server. */

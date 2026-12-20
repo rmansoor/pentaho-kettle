@@ -135,6 +135,50 @@ public class TrayRunServletTest {
     assertEquals( 401, status );
   }
 
+  private static final String SERVER_RUN = "{\"trayJobId\":\"" + ID + "\",\"kind\":\"trans\",\"source\":{\"type\":\"server\"},"
+    + "\"runId\":\"8f6d2c1e-5b7a-4e3d-9c2f-1a0b3c4d5e6f\",\"attempt\":3,\"serverUrl\":\"https://s/pentaho\"%s}";
+
+  @Test
+  public void aServerRunIsToldApartFromOtherFailures() throws Exception {
+    String body = String.format( SERVER_RUN, "" );
+    JsonNode answer = call( servlet( request -> {
+      throw new AssertionError( "not set up for it" );
+    } ), "POST", body );
+    assertEquals( 409, status );
+    assertEquals( "server_runs_off", answer.get( "error" ).asText() );
+
+    answer = call( new TrayRunServlet( request -> {
+      throw new ServerRunClaim.Unreachable( "down" );
+    }, signatures, () -> SECRET, () -> NOW, () -> true ), "POST", body );
+    assertEquals( 503, status );
+    assertEquals( "server_unreachable", answer.get( "error" ).asText() );
+
+    answer = call( new TrayRunServlet( request -> {
+      throw new ServerRunPackage.Refused( "no" );
+    }, signatures, () -> SECRET, () -> NOW, () -> true ), "POST", body );
+    assertEquals( 409, status );
+    assertEquals( "package_refused", answer.get( "error" ).asText() );
+
+    answer = call( new TrayRunServlet( request -> {
+      assertEquals( 3, request.attempt );
+      return new TrayRunServlet.Started( "c1", "load" );
+    }, signatures, () -> SECRET, () -> NOW, () -> true ), "POST", body );
+    assertEquals( 200, status );
+    assertEquals( "c1", answer.get( "carteId" ).asText() );
+  }
+
+  @Test
+  public void valuesInAServerRunsRequestAreRefused() throws Exception {
+    TrayRunServlet servlet = new TrayRunServlet( request -> {
+      throw new AssertionError( "started" );
+    }, signatures, () -> SECRET, () -> NOW, () -> true );
+    for ( String extra : new String[] { ",\"parameters\":{\"A\":\"b\"}", ",\"variables\":{}", ",\"logLevel\":\"Basic\"" } ) {
+      JsonNode answer = call( servlet, "POST", String.format( SERVER_RUN, extra ) );
+      assertEquals( 400, status );
+      assertEquals( "invalid_request", answer.get( "error" ).asText() );
+    }
+  }
+
   @Test
   public void aCarteThatIsStoppingStartsNothingAndSaysSo() throws Exception {
     RunGate.close();
