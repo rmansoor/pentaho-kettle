@@ -180,4 +180,23 @@ public class LoggingBufferTest {
     Assert.assertEquals( 10, loggingBuffer.size() );
   }
 
+  @Test
+  public void filterChangesWhatIsStoredAndWhatListenersGet() {
+    LoggingBuffer loggingBuffer = new LoggingBuffer( 10 );
+    StringBuilder heard = new StringBuilder();
+    loggingBuffer.addLoggingEventListener( e -> heard.append( e.getMessage() ) );
+    loggingBuffer.setFilter( e -> {
+      e.setMessage( "changed" );
+      return e;
+    } );
+    loggingBuffer.addLogggingEvent( new KettleLoggingEvent( "first", 0L, LogLevel.BASIC ) );
+    Assert.assertNotNull( loggingBuffer.getFilter() );
+    loggingBuffer.setFilter( null );
+    Assert.assertNull( loggingBuffer.getFilter() );
+    loggingBuffer.addLogggingEvent( new KettleLoggingEvent( "second", 0L, LogLevel.BASIC ) );
+    Assert.assertEquals( "changedsecond", heard.toString() );
+    java.util.Iterator<BufferLine> lines = loggingBuffer.getBufferIterator();
+    Assert.assertEquals( "changed", lines.next().getEvent().getMessage() );
+    Assert.assertEquals( "second", lines.next().getEvent().getMessage() );
+  }
 }
