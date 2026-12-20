@@ -1,0 +1,130 @@
+name: server-jars
+
+# Builds and tests the Kettle jars this branch patches for the Pentaho Server (CWBA-400). Right now that is just the
+# PUR plugin (pdi-pur-plugin-core); add a module here, in the collect step, and in pentaho-platform's patched-libraries
+# workflow when another gets a patch.
+#
+# A push to helix/11.1 keeps the jars and their POMs as the artifact "server-jars". They are published to the registry
+# the Pentaho Server build reads by rmansoor/pentaho-platform's patched-libraries workflow, not from here: that
+# registry belongs to pentaho-platform, and GitHub lets a workflow's own token publish Maven packages only to the
+# workflow's own repository.
+
+on:
+  push:
+    branches: [ 'helix/11.1' ]
+  pull_request:
+    branches: [ 'helix/11.1' ]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: server-jars-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      # Not setup-java's own cache, which starts from nothing after every change to a pom.xml.
+      - id: m2
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: m2-server-jars-${{ hashFiles('**/pom.xml') }}
+          restore-keys: m2-server-jars-
+
+      # Pentaho's 11.1 artifacts (parent POMs, platform, ...) come from rmansoor/pentaho-platform's GitHub Packages
+      # registry; those this build needs are public, so the workflow's own token can read them.
+      - name: Write Maven settings
+        run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/settings.xml <<'EOF'
+          <settings>
+            <servers>
+              <server>
+                <id>github-packages</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.GITHUB_TOKEN}</password>
+              </server>
+            </servers>
+            <mirrors>
+              <mirror>
+                <id>github-packages</id>
+                <mirrorOf>*,!central,!github-packages</mirrorOf>
+                <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
+              </mirror>
+            </mirrors>
+            <profiles>
+              <profile>
+                <id>github-packages</id>
+                <repositories>
+                  <repository>
+                    <id>github-packages</id>
+                    <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
+                    <snapshots><enabled>true</enabled></snapshots>
+                  </repository>
+                </repositories>
+                <pluginRepositories>
+                  <pluginRepository>
+                    <id>github-packages</id>
+                    <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
+                    <snapshots><enabled>true</enabled></snapshots>
+                  </pluginRepository>
+                </pluginRepositories>
+              </profile>
+            </profiles>
+            <activeProfiles>
+              <activeProfile>github-packages</activeProfile>
+            </activeProfiles>
+          </settings>
+          EOF
+
+      # Only the PUR plugin is patched, so build and test just that module, against the Kettle jars (including the
+      # kettle-core/kettle-engine test jars its tests use) from the registry. Not "-am": that would rebuild the rest of
+      # the Kettle reactor, and building kettle-engine needs pentaho:metastore:jar:tests, which the registry lacks.
+      - name: Build and test the PUR plugin (pdi-pur-plugin-core)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          .github/ci-mvn.sh -B -ntp -pl plugins/pur/core verify
+
+      - name: Collect the jars and their POMs
+        run: |
+          mkdir server-jars
+          cp "plugins/pur/core/target/pdi-pur-plugin-core-11.1.0.0-SNAPSHOT.jar" "server-jars/pdi-pur-plugin-core.jar"
+          cp "plugins/pur/core/pom.xml" "server-jars/pdi-pur-plugin-core.pom"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-jars
+          path: server-jars/
+          retention-days: 90
+          if-no-files-found: error
+
+      # Only the downloads, for later runs. Pull requests read the branch's cache and don't save their own.
+      - name: Clean the Maven repository for the cache
+        if: github.ref == 'refs/heads/helix/11.1' && steps.m2.outputs.cache-hit != 'true'
+        run: |
+          # what this build installed, and the notes about failed downloads (not those about files that don't exist)
+          find ~/.m2/repository -name maven-metadata-local.xml -exec dirname {} \; | sort -u | while read -r d; do rm -rf "$d"; done
+          { find ~/.m2/repository -name '*.lastUpdated' -exec grep -lE '\.error=.' {} + || true; } | while read -r f; do rm -f "$f"; done
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/helix/11.1' && steps.m2.outputs.cache-hit != 'true'
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.m2.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-reports
+          path: '**/target/*-reports/'
+          retention-days: 7
