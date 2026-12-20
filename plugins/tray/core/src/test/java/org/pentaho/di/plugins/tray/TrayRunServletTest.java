@@ -118,6 +118,24 @@ public class TrayRunServletTest {
   }
 
   @Test
+  public void aWorkerForServerRunsRefusesFilesAndRepositories() throws Exception {
+    java.util.List<String> started = new java.util.ArrayList<>();
+    TrayRunServlet servlet = new TrayRunServlet( request -> {
+      started.add( "x" );
+      return null;
+    }, signatures, () -> SECRET, () -> NOW, () -> true );
+    for ( String type : new String[] { "file", "repository" } ) {
+      JsonNode answer = call( servlet, "POST", body( "trans", type, "/a.ktr", null ) );
+      assertEquals( 409, status );
+      assertEquals( "server_runs_only", answer.get( "error" ).asText() );
+    }
+    assertTrue( started.isEmpty() );
+    // Still only Tray gets an answer about it.
+    call( servlet, "POST", body( "trans", "file", "/a.ktr", null ), "t=1,n=x,v1=00" );
+    assertEquals( 401, status );
+  }
+
+  @Test
   public void aCarteThatIsStoppingStartsNothingAndSaysSo() throws Exception {
     RunGate.close();
     try {

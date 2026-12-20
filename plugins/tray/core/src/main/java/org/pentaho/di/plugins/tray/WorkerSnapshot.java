@@ -147,6 +147,9 @@ public class WorkerSnapshot {
     }
   }
 
+  /** This worker refuses everything that isn't a run of the Pentaho Server. */
+  static final String SERVER_RUNS_ONLY = "server-runs-only";
+
   private final TrayConfig config;
   private final SlaveServer slaveServer;
   private final RunSource runs;
@@ -159,6 +162,7 @@ public class WorkerSnapshot {
     msg -> new LogChannel( TrayRegistrationService.LOG_CHANNEL ).logBasic( "WARNING: " + msg ) );
   private List<Map<String, Object>> plugins;
   private boolean pluginsRead;
+  private volatile WorkerRunKeys runKeys;
 
   public WorkerSnapshot( TrayConfig config, SlaveServer slaveServer, RunSource runs ) {
     this.config = config;
@@ -170,6 +174,11 @@ public class WorkerSnapshot {
   void setInstalledPlugins( Supplier<List<Map<String, Object>>> installedPlugins ) {
     this.installedPlugins = installedPlugins;
     this.pluginsRead = false;
+  }
+
+  /** The keys to offer Tray for runs of the Pentaho Server; null for none. */
+  void setRunKeys( WorkerRunKeys runKeys ) {
+    this.runKeys = runKeys;
   }
 
   /** POST /api/v1/workers. */
@@ -197,6 +206,13 @@ public class WorkerSnapshot {
       capabilities.add( TrayLogServlet.CAPABILITY );
       capabilities.add( TrayDetailsServlet.CAPABILITY ); // CWDI-247: steps, entries and layout, under the same rule
       capabilities.add( TrayRowsServlet.CAPABILITY ); // CWDI-332: a step's rows, under the same rule
+    }
+    WorkerRunKeys keys = runKeys;
+    if ( config.isServerRunsOnly() ) {
+      capabilities.add( SERVER_RUNS_ONLY );
+      if ( keys != null ) {
+        m.put( "runKeys", keys.publicKeys() );
+      }
     }
     m.put( "capabilities", capabilities );
     // CWDI-364: the installed plugins and versions; left out ("not reported") when they can't be read

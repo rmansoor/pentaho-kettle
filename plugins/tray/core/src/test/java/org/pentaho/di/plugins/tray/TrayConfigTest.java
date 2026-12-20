@@ -140,6 +140,44 @@ public class TrayConfigTest {
     }
   }
 
+  private static final String SERVER_RUNS = "<tray><url>%s</url><token>t</token><worker_id>w</worker_id>"
+    + "<advertised_url>%s</advertised_url><server_runs_only>Y</server_runs_only><pentaho_servers>%s</pentaho_servers></tray>";
+  private static final String TRAY = "https://tray.internal:8443";
+  private static final String WORKER = "https://worker-01.internal:8081";
+  private static final String SERVER = "https://pentaho.internal:8443/pentaho";
+
+  @Test
+  public void runsOfThePentahoServerAreOffUnlessSet() throws Exception {
+    TrayConfig config = resolve( xml( "<tray><url>http://tray:8070</url><token>t</token><worker_id>w</worker_id></tray>" ) );
+    assertFalse( config.isServerRunsOnly() );
+    assertTrue( config.getPentahoServers().isEmpty() );
+  }
+
+  @Test
+  public void aWorkerForServerRunsNamesItsServers() throws Exception {
+    TrayConfig config = resolve( xml( String.format( SERVER_RUNS, TRAY, WORKER, SERVER + "/, http://localhost:8080/pentaho" ) ) );
+    assertTrue( config.isServerRunsOnly() );
+    assertEquals( java.util.List.of( SERVER, "http://localhost:8080/pentaho" ), config.getPentahoServers() );
+    env.put( TrayConfig.ENV_PENTAHO_SERVERS, "https://other.internal/pentaho" );
+    assertEquals( java.util.List.of( "https://other.internal/pentaho" ),
+      resolve( xml( String.format( SERVER_RUNS, TRAY, WORKER, SERVER ) ) ).getPentahoServers() );
+  }
+
+  @Test
+  public void aWorkerForServerRunsNeedsSafeLinksAndAServer() throws Exception {
+    assertInvalid( xml( String.format( SERVER_RUNS, TRAY, WORKER, "" ) ), "names no server" );
+    assertInvalid( xml( String.format( SERVER_RUNS, "http://tray.internal:8070", WORKER, SERVER ) ), "https url for Tray" );
+    assertInvalid( xml( String.format( SERVER_RUNS, TRAY, "http://worker-01.internal:8081", SERVER ) ), "https advertised_url" );
+    for ( String bad : new String[] { "http://pentaho.internal:8080/pentaho", "http://127.0.0.1.evil.example/pentaho",
+      "http://localhost.evil.example/pentaho", "http://[::2]/pentaho" } ) {
+      assertInvalid( xml( String.format( SERVER_RUNS, TRAY, WORKER, bad ) ), "pentaho_servers must be https" );
+    }
+    for ( String bad : new String[] { "https://user:secret@pentaho.internal/pentaho", "https://pentaho.internal/pentaho?a=b",
+      "https://pentaho.internal/pentaho#x" } ) {
+      assertInvalid( xml( String.format( SERVER_RUNS, TRAY, WORKER, bad ) ), "without a login" );
+    }
+  }
+
   @Test
   public void readsTheTrayBlock() throws Exception {
     TrayConfig config = resolve( xml( "<tray>"

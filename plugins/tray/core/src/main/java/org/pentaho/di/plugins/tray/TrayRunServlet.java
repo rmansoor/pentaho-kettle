@@ -26,6 +26,7 @@ package org.pentaho.di.plugins.tray;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -85,15 +86,26 @@ public class TrayRunServlet extends BaseHttpServlet implements CartePluginInterf
   private final transient TraySignature signatures;
   private final transient Supplier<String> secret;
   private final transient LongSupplier clock;
+  private final transient BooleanSupplier serverRunsOnly;
 
   public TrayRunServlet() {
     this.starter = () -> new KettleRunStarter( getTransformationMap(), getJobMap(), getSocketRepository() );
     this.signatures = TrayCallGuard.SIGNATURES;
     this.secret = TrayCallGuard.RUNNING_SECRET;
     this.clock = TrayCallGuard.SYSTEM_CLOCK;
+    this.serverRunsOnly = () -> {
+      TrayRegistrationService running = TrayCarte.running();
+      return running != null && running.isServerRunsOnly();
+    };
   }
 
   TrayRunServlet( RunStarter starter, TraySignature signatures, Supplier<String> secret, LongSupplier clock ) {
+    this( starter, signatures, secret, clock, () -> false );
+  }
+
+  TrayRunServlet( RunStarter starter, TraySignature signatures, Supplier<String> secret, LongSupplier clock,
+                  BooleanSupplier serverRunsOnly ) {
+    this.serverRunsOnly = serverRunsOnly;
     this.starter = () -> starter;
     this.signatures = signatures;
     this.secret = secret;
@@ -118,6 +130,12 @@ public class TrayRunServlet extends BaseHttpServlet implements CartePluginInterf
       return;
     } catch ( IllegalArgumentException e ) {
       reply( response, HttpServletResponse.SC_BAD_REQUEST, error( "invalid_request", e.getMessage() ) );
+      return;
+    }
+    if ( serverRunsOnly.getAsBoolean() ) {
+      // Checked here, not only in Tray: whoever can send this worker a job can't make it run a file.
+      reply( response, HttpServletResponse.SC_CONFLICT,
+        error( "server_runs_only", "this worker takes runs of the Pentaho Server only" ) );
       return;
     }
     if ( !RunGate.enter() ) {

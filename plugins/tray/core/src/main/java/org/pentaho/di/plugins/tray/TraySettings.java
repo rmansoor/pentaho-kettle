@@ -42,6 +42,8 @@ import org.w3c.dom.Node;
  *   &lt;fail_on_error&gt;N&lt;/fail_on_error&gt;
  *   &lt;log_allow_http&gt;N&lt;/log_allow_http&gt;
  *   &lt;shutdown_wait_seconds&gt;600&lt;/shutdown_wait_seconds&gt;
+ *   &lt;server_runs_only&gt;N&lt;/server_runs_only&gt;
+ *   &lt;pentaho_servers&gt;https://pentaho.internal:8443/pentaho&lt;/pentaho_servers&gt;
  * &lt;/tray&gt;
  * </pre>
  */
@@ -60,6 +62,8 @@ public class TraySettings {
   public static final String TAG_FAIL_ON_ERROR = "fail_on_error";
   public static final String TAG_LOG_ALLOW_HTTP = "log_allow_http";
   public static final String TAG_SHUTDOWN_WAIT_SECONDS = "shutdown_wait_seconds";
+  public static final String TAG_SERVER_RUNS_ONLY = "server_runs_only";
+  public static final String TAG_PENTAHO_SERVERS = "pentaho_servers";
 
   private String enabled;
   private String url;
@@ -73,6 +77,8 @@ public class TraySettings {
   private String failOnError;
   private String logAllowHttp;
   private String shutdownWaitSeconds;
+  private String serverRunsOnly;
+  private String pentahoServers;
 
   public TraySettings() {
   }
@@ -95,6 +101,8 @@ public class TraySettings {
     s.failOnError = XMLHandler.getTagValue( trayNode, TAG_FAIL_ON_ERROR );
     s.logAllowHttp = XMLHandler.getTagValue( trayNode, TAG_LOG_ALLOW_HTTP );
     s.shutdownWaitSeconds = XMLHandler.getTagValue( trayNode, TAG_SHUTDOWN_WAIT_SECONDS );
+    s.serverRunsOnly = XMLHandler.getTagValue( trayNode, TAG_SERVER_RUNS_ONLY );
+    s.pentahoServers = XMLHandler.getTagValue( trayNode, TAG_PENTAHO_SERVERS );
     return s;
   }
 
@@ -102,7 +110,7 @@ public class TraySettings {
   public boolean isEmpty() {
     return enabled == null && url == null && token == null && advertisedUrl == null && workerId == null && workerSecret == null
       && slots == null && labels == null && heartbeatSeconds == null && failOnError == null && logAllowHttp == null
-      && shutdownWaitSeconds == null;
+      && shutdownWaitSeconds == null && serverRunsOnly == null && pentahoServers == null;
   }
 
   public String getEnabled() {
@@ -201,5 +209,22 @@ public class TraySettings {
 
   public void setShutdownWaitSeconds( String shutdownWaitSeconds ) {
     this.shutdownWaitSeconds = shutdownWaitSeconds;
+  }
+
+  public String getServerRunsOnly() {
+    return serverRunsOnly;
+  }
+
+  public void setServerRunsOnly( String serverRunsOnly ) {
+    this.serverRunsOnly = serverRunsOnly;
+  }
+
+  /** Addresses, separated by commas. */
+  public String getPentahoServers() {
+    return pentahoServers;
+  }
+
+  public void setPentahoServers( String pentahoServers ) {
+    this.pentahoServers = pentahoServers;
   }
 }
