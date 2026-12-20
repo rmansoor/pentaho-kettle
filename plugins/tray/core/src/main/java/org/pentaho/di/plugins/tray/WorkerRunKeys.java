@@ -105,11 +105,16 @@ public final class WorkerRunKeys {
     }
   }
 
+  /** For tests: the contract's example worker. */
+  static WorkerRunKeys of( JsonNode enc, JsonNode sig ) throws GeneralSecurityException {
+    return new WorkerRunKeys( pair( enc ), pair( sig ) );
+  }
+
   private static WorkerRunKeys read( Path file ) throws IOException {
     // No cause and no quote of the content in any message: it holds the private keys.
     try {
       JsonNode n = JSON.readTree( Files.readAllBytes( file ) );
-      return new WorkerRunKeys( pair( n.get( "enc" ) ), pair( n.get( "sig" ) ) );
+      return of( n.get( "enc" ), n.get( "sig" ) );
     } catch ( com.fasterxml.jackson.core.JsonProcessingException | GeneralSecurityException | RuntimeException e ) {
       throw new IOException( "the file doesn't hold two P-256 key pairs" );
     }
