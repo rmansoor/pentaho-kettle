@@ -99,6 +99,7 @@ public class ServerRunTest {
     Files.writeString( home.resolve( ".kettle/shared.xml" ), "<sharedobjects>" + connection( "Warehouse", "worker-own" )
       + connection( "OnlyHere", "worker-own" ) + "</sharedobjects>" );
     System.setProperty( "KETTLE_HOME", home.toString() );
+    forgetSharedConnections();
     KettleEnvironment.init( false );
     org.pentaho.di.core.plugins.StepPluginType.getInstance().handlePluginAnnotation(
       org.pentaho.di.trans.steps.metainject.MetaInjectMeta.class,
@@ -121,6 +122,13 @@ public class ServerRunTest {
     } else {
       System.setProperty( "KETTLE_HOME", oldHome );
     }
+    forgetSharedConnections();
+  }
+
+  /** Kettle keeps the first shared.xml it opened for as long as the JVM runs, and an earlier test had another home. */
+  private static void forgetSharedConnections() {
+    org.pentaho.di.core.bowl.DefaultBowl.getInstance().setSharedObjectsIO( null );
+    org.pentaho.di.core.bowl.DefaultBowl.getInstance().clearManagers();
   }
 
   @Before
