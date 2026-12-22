@@ -1,7 +1,7 @@
 name: server-jars
 
-# Builds and tests the Kettle jars this branch patches for the Pentaho Server (CWBA-400): kettle-engine (CWDI-342 lock
-# order), the PUR plugin (pdi-pur-plugin-core) and the server's PDI core plugins zip (CWBA-689). To add a module: add it here, in the collect step, and in
+# Builds and tests the Kettle jars this branch patches for the Pentaho Server (CWBA-400): kettle-core (CWDI-361 staged
+# plugin changes, CWBA-741 vfsc VFS options), kettle-engine (CWDI-342 lock order), the PUR plugin (pdi-pur-plugin-core) and the server's PDI core plugins zip (CWBA-689). To add a module: add it here, in the collect step, and in
 # pentaho-platform's patched-libraries workflow.
 #
 # A push to helix/11.1 keeps the jars and their POMs as the artifact "server-jars". They are published to the registry
@@ -90,11 +90,21 @@ jobs:
       # CWDI-361: kettle-core's start-up hook that applies the Plugin Manager's staged changes. Only its own test, so
       # the server-jars build doesn't take on the whole kettle-core suite.
       # kettle-core's Helix changes: the staged plugin changes hook, and the VFS options vfsc gets (CWBA-741)
-      - name: Test kettle-core's Helix changes (staged plugin changes hook, VFS options)
+      # It is also packaged and published: the server's kettle-core must be this one, or neither change is on the server.
+      - name: Build kettle-core and test its Helix changes (staged plugin changes hook, VFS options)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          .github/ci-mvn.sh -B -ntp -pl core test -Dtest='StagedPluginChangesTest,KettleVFSTest,KettleVFSRunVariablesTest' -Dsurefire.failIfNoSpecifiedTests=false
+          .github/ci-mvn.sh -B -ntp -pl core package -Dtest='StagedPluginChangesTest,KettleVFSTest,KettleVFSRunVariablesTest' -Dsurefire.failIfNoSpecifiedTests=false
+
+      - name: kettle-core carries the Helix changes
+        run: |
+          set -euo pipefail
+          jar=core/target/kettle-core-11.1.0.0-SNAPSHOT.jar
+          unzip -Z1 "$jar" | grep -qx 'org/pentaho/di/core/plugins/StagedPluginChanges.class' \
+            || { echo "::error::$jar has no StagedPluginChanges (CWDI-361)"; exit 1; }
+          unzip -p "$jar" org/pentaho/di/core/vfs/KettleVFSImpl.class | strings | grep -qx 'vfsc' \
+            || { echo "::error::$jar's KettleVFSImpl doesn't handle vfsc (CWBA-741)"; exit 1; }
 
       # kettle-engine's tests use pentaho:metastore:jar:tests, which the registry lacks (it has metastore's main jar).
       # Build that test jar from Pentaho's public metastore source, at a fixed commit of its 11.1.0.0-SNAPSHOT line,
@@ -151,6 +161,8 @@ jobs:
           mkdir server-jars
           cp "plugins/pur/core/target/pdi-pur-plugin-core-11.1.0.0-SNAPSHOT.jar" "server-jars/pdi-pur-plugin-core.jar"
           cp "plugins/pur/core/pom.xml" "server-jars/pdi-pur-plugin-core.pom"
+          cp "core/target/kettle-core-11.1.0.0-SNAPSHOT.jar" "server-jars/kettle-core.jar"
+          cp "core/pom.xml" "server-jars/kettle-core.pom"
           cp "engine/target/kettle-engine-11.1.0.0-SNAPSHOT.jar" "server-jars/kettle-engine.jar"
           cp "engine/pom.xml" "server-jars/kettle-engine.pom"
           cp plugins/core/assemblies/plugin/target/pdi-core-plugins-11.1.0.0-SNAPSHOT.zip server-jars/pdi-core-plugins.zip
