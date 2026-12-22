@@ -8,10 +8,10 @@ name: helix-vfs
 on:
   push:
     branches: [ 'helix/11.1' ]
-    paths: [ 'plugins/helix-vfs/**', '.github/workflows/helix-vfs.yml' ]
+    paths: [ 'plugins/helix-vfs/**', 'core/src/main/java/org/pentaho/di/core/vfs/**', '.github/workflows/helix-vfs.yml' ]
   pull_request:
     branches: [ 'helix/11.1' ]
-    paths: [ 'plugins/helix-vfs/**', '.github/workflows/helix-vfs.yml' ]
+    paths: [ 'plugins/helix-vfs/**', 'core/src/main/java/org/pentaho/di/core/vfs/**', '.github/workflows/helix-vfs.yml' ]
 
 permissions:
   contents: read
@@ -93,6 +93,17 @@ jobs:
             </activeProfiles>
           </settings>
           EOF
+
+      # The plugin runs on Helix's kettle-core, whose VFS options differ from the registry's (vfsc gets the step's
+      # variables, CWBA-741): build it from this checkout, so the plugin is tested against what the server ships.
+      # (The registry's kettle-core hid a bug: with the step's variables in the options, a folder a step made was lost.)
+      - name: Build and install kettle-core from this checkout
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          .github/ci-mvn.sh -B -ntp -pl core -am install -DskipTests
+          j=~/.m2/repository/pentaho-kettle/kettle-core/11.1.0.0-SNAPSHOT/kettle-core-11.1.0.0-SNAPSHOT.jar
+          unzip -p "$j" org/pentaho/di/core/vfs/KettleVFSImpl.class | grep -aq vfsc
 
       - name: Build and test the plugin (emulators required)
         env:

@@ -168,4 +168,19 @@ public class ServerTransformationTest {
       // reported as absent
     }
   }
+
+  @Test
+  public void stepsWithVariablesOfTheirOwnShareOneFileSystem() throws Exception {
+    // Kettle gives vfsc the caller's variables (kettle #19); each step and the transformation have their own. A folder
+    // made through one must be known to the others, or writing into a new folder fails ("Parent directory ... does
+    // not exist"), so the variables are not part of what keys the file system.
+    signIn( "writer" );
+    org.apache.commons.vfs2.FileObject made = org.pentaho.di.core.vfs.KettleVFS.getInstance()
+      .getFileObject( "vfsc://Sales/made/x.csv", new org.pentaho.di.core.variables.Variables() ).getParent();
+    made.createFolder();
+    org.apache.commons.vfs2.FileObject seen = org.pentaho.di.core.vfs.KettleVFS.getInstance()
+      .getFileObject( "vfsc://Sales/made/x.csv", new org.pentaho.di.core.variables.Variables() ).getParent();
+    assertTrue( made.getFileSystem() == seen.getFileSystem() );
+    assertTrue( seen.exists() );
+  }
 }

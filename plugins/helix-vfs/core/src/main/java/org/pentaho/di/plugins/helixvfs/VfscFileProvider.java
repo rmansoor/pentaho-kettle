@@ -11,6 +11,8 @@
  ******************************************************************************/
 package org.pentaho.di.plugins.helixvfs;
 
+import org.pentaho.di.core.variables.VariableSpace;
+import org.pentaho.di.core.vfs.configuration.KettleGenericFileSystemConfigBuilder;
 import io.github.rmansoor.vfs.commons.VfsConnectionFileProvider;
 import io.github.rmansoor.vfs.commons.VfsConnectionResolver;
 import org.apache.commons.logging.Log;
@@ -46,7 +48,8 @@ public final class VfscFileProvider implements FileProvider, VfsComponent {
   private VfsComponentContext context;
 
   public VfscFileProvider( VfsConnectionResolver desktopResolver ) {
-    this( new VfsConnectionFileProvider( desktopResolver, StorageTypes::of ), ServerMode::active, ServerMode::provider );
+    this( new VfsConnectionFileProvider( desktopResolver, type -> StorageTypes.of( type ).map( MadeFolders::remembering ) ),
+      ServerMode::active, ServerMode::provider );
   }
 
   VfscFileProvider( FileProvider desktop, BooleanSupplier onServer, Function<VfsComponentContext, FileProvider> serverProvider ) {
@@ -85,12 +88,27 @@ public final class VfscFileProvider implements FileProvider, VfsComponent {
 
   @Override
   public FileObject findFile( FileObject baseFile, String uri, FileSystemOptions options ) throws FileSystemException {
-    return current().findFile( baseFile, uri, options );
+    return current().findFile( baseFile, uri, withoutVariables( options ) );
   }
 
   @Override
   public FileObject createFileSystem( String scheme, FileObject file, FileSystemOptions options ) throws FileSystemException {
-    return current().createFileSystem( scheme, file, options );
+    return current().createFileSystem( scheme, file, withoutVariables( options ) );
+  }
+
+  /**
+   * The options without the step's variables, which Kettle adds for vfsc. commons-vfs keys its file systems by the
+   * options, and the variables by their object: left in, each step and the transformation would get file systems of
+   * their own, and a folder one of them made would be unknown to the others.
+   */
+  static FileSystemOptions withoutVariables( FileSystemOptions options ) {
+    KettleGenericFileSystemConfigBuilder b = KettleGenericFileSystemConfigBuilder.getInstance();
+    if ( options == null || b.getVariableSpace( options ) == null ) {
+      return options;
+    }
+    FileSystemOptions copy = (FileSystemOptions) options.clone();
+    b.setParameter( copy, "VariableSpace", (VariableSpace) null, "vfsc://" );
+    return copy;
   }
 
   @Override
