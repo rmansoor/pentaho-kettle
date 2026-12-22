@@ -49,6 +49,14 @@ final class Pipelines {
       ConnectionManager.getInstance().setMetastoreSupplier( MetaStoreConst.getDefaultMetastoreSupplier() );
       ConnectionManager.getInstance().addConnectionProvider( CloudStorageDetails.TYPE, new CloudStorageConnectionProvider() );
       HelixVfsLifecyclePlugin.mount( KettleVFS.getInstance().getFileSystemManager(), new PdiConnectionResolver() );
+      // the plugin's run-end hooks, as Kettle finds them in the plugin's folder (a worker run's grant ends with it)
+      org.pentaho.di.core.extension.ExtensionPointPluginType points =
+        org.pentaho.di.core.extension.ExtensionPointPluginType.getInstance();
+      points.registerCustom( org.pentaho.di.plugins.helixvfs.grant.RunGrants.OnTransFinish.class, "",
+        "HelixVfsRunGrantTransFinish", "TransformationFinish", "Ends a worker run's grant", null );
+      points.registerCustom( org.pentaho.di.plugins.helixvfs.grant.RunGrants.OnJobFinish.class, "",
+        "HelixVfsRunGrantJobFinish", "JobFinish", "Ends a worker run's grant", null );
+      org.pentaho.di.core.extension.ExtensionPointMap.getInstance().reInitialize();
       started = true;
     }
     return ConnectionManager.getInstance();

@@ -21,10 +21,17 @@ import org.pentaho.di.job.Job;
 import org.pentaho.di.trans.Trans;
 import org.pentaho.helix.grants.RunGrantClient;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 
 /**
  * The VFS run grants of the runs on this worker (CWBA-741): one {@link RunGrantClient} per run, made from the run's
@@ -35,6 +42,9 @@ import java.util.function.BiFunction;
  * run's VFS connections, so a connector plugin binding the run's other grant never uses this one up. The grant is read
  * from the step's own variables, which Kettle hands to {@code vfsc} through the file system options; never from a
  * global. Neither the grant nor the client is ever logged.
+ *
+ * <p>A run is known by its key: the run's id and a hash of its grant together, so two runs never share a client,
+ * even with the same id, and everything kept for a run (its client, its file systems) is found by that key only.
  */
 public final class RunGrants {
 
@@ -47,7 +57,9 @@ public final class RunGrants {
   private record Held( RunGrantClient client, long since ) {
   }
 
+  private static final String KEY_SEPARATOR = "/";
   private static final Map<String, Held> RUNS = new ConcurrentHashMap<>();
+  private static final List<Consumer<String>> FORGOTTEN = new CopyOnWriteArrayList<>();
   private static volatile BiFunction<String, String, RunGrantClient> clients = RunGrantClient::new;
 
   private RunGrants() {
@@ -72,42 +84,69 @@ public final class RunGrants {
     return value != null && !value.isBlank() && !value.startsWith( "${" );
   }
 
-  /** The grant client of the run these variables belong to; empty when the run has no VFS grant. */
+  /**
+   * The key of the run these variables belong to, its grant client made if needed; empty when the run has no VFS
+   * grant. The key is the run's id and a hash of the grant, never the grant itself.
+   */
   public static Optional<String> register( VariableSpace variables ) {
     if ( !carried( variables ) ) {
       return Optional.empty();
     }
-    String run = variables.getVariable( VAR_RUN );
+    String grant = variables.getVariable( VAR_GRANT );
+    String key = variables.getVariable( VAR_RUN ) + KEY_SEPARATOR + hash( grant );
     forgetOld();
-    RUNS.computeIfAbsent( run, r -> new Held( clients.apply( variables.getVariable( VAR_SERVER ),
-      variables.getVariable( VAR_GRANT ) ), System.currentTimeMillis() ) );
-    return Optional.of( run );
+    RUNS.computeIfAbsent( key, k -> new Held( clients.apply( variables.getVariable( VAR_SERVER ), grant ),
+      System.currentTimeMillis() ) );
+    return Optional.of( key );
   }
 
-  /** The grant client of a run, by its id. */
-  public static Optional<RunGrantClient> client( String runId ) {
-    Held h = runId == null ? null : RUNS.get( runId );
+  /** The grant client of a run, by its key. */
+  public static Optional<RunGrantClient> client( String key ) {
+    Held h = key == null ? null : RUNS.get( key );
     return h == null ? Optional.empty() : Optional.of( h.client() );
   }
 
+  /** Called with each key of a run that ended or was forgotten, after its client is dropped. */
+  static void onForget( Consumer<String> listener ) {
+    FORGOTTEN.add( listener );
+  }
+
+  /** Forgets every key of the run with this id. */
   static void finished( String runId ) {
     if ( runId != null ) {
-      RUNS.remove( runId );
+      String prefix = runId + KEY_SEPARATOR;
+      List.copyOf( RUNS.keySet() ).stream().filter( k -> k.startsWith( prefix ) ).forEach( RunGrants::forget );
+    }
+  }
+
+  private static void forget( String key ) {
+    if ( RUNS.remove( key ) != null ) {
+      FORGOTTEN.forEach( l -> l.accept( key ) );
+    }
+  }
+
+  static String hash( String grant ) {
+    try {
+      byte[] d = MessageDigest.getInstance( "SHA-256" ).digest( grant.getBytes( StandardCharsets.UTF_8 ) );
+      return HexFormat.of().formatHex( d, 0, 16 );
+    } catch ( NoSuchAlgorithmException e ) {
+      throw new IllegalStateException( e );
     }
   }
 
   private static void forgetOld() {
     long now = System.currentTimeMillis();
-    RUNS.values().removeIf( h -> now - h.since() > FORGET_AFTER_MS );
+    RUNS.entrySet().stream().filter( e -> now - e.getValue().since() > FORGET_AFTER_MS ).map( Map.Entry::getKey ).toList()
+      .forEach( RunGrants::forget );
   }
 
   /** For tests: how clients are made, and how many runs are held. */
   static void clientsForTests( BiFunction<String, String, RunGrantClient> make ) {
     clients = make == null ? RunGrantClient::new : make;
-    RUNS.clear();
+    List.copyOf( RUNS.keySet() ).forEach( RunGrants::forget );
   }
 
-  static int size() {
+  public static int size() {
     return RUNS.size();
   }
 

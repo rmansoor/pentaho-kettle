@@ -23,6 +23,8 @@ import org.apache.commons.vfs2.FileSystemOptions;
 import org.apache.commons.vfs2.provider.FileProvider;
 import org.apache.commons.vfs2.provider.VfsComponent;
 import org.apache.commons.vfs2.provider.VfsComponentContext;
+import org.pentaho.di.core.variables.VariableSpace;
+import org.pentaho.di.core.vfs.configuration.KettleGenericFileSystemConfigBuilder;
 import org.pentaho.di.plugins.helixvfs.grant.GrantStorage;
 import org.pentaho.di.plugins.helixvfs.server.ServerMode;
 
@@ -30,8 +32,6 @@ import java.util.Collection;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
-import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 /**
  * {@code vfsc://} in PDI. On a desktop, in Pan, Kitchen or a stand-alone Carte, a connection comes from PDI's metastore
@@ -44,55 +44,59 @@ public final class VfscFileProvider implements FileProvider, VfsComponent {
   private final FileProvider desktop;
   private final BooleanSupplier onServer;
   private final Function<VfsComponentContext, FileProvider> serverProvider;
-  private final Predicate<FileSystemOptions> workerRun;
-  private final Supplier<FileProvider> workerProvider;
+  /** The worker runs' providers, one per run; null where there are none (tests of the other modes). */
+  private final GrantStorage.Router workers;
   private volatile FileProvider server;
-  private volatile FileProvider worker;
   private Log logger;
   private VfsComponentContext context;
 
   public VfscFileProvider( VfsConnectionResolver desktopResolver ) {
-    this( new VfsConnectionFileProvider( desktopResolver, StorageTypes::of ), ServerMode::active, ServerMode::provider,
-      GrantStorage::applies, GrantStorage::provider );
+    this( new VfsConnectionFileProvider( desktopResolver, type -> StorageTypes.of( type ).map( MadeFolders::remembering ) ),
+      ServerMode::active, ServerMode::provider,
+      new GrantStorage.Router() );
   }
 
   VfscFileProvider( FileProvider desktop, BooleanSupplier onServer, Function<VfsComponentContext, FileProvider> serverProvider ) {
-    this( desktop, onServer, serverProvider, options -> false, () -> null );
+    this( desktop, onServer, serverProvider, null );
   }
 
-  /**
-   * @param workerRun      whether a file's options are those of a run on a worker that carries a VFS grant (CWBA-741)
-   * @param workerProvider the provider for such runs: the server's connections, through the run's grant
-   */
+  /** @param workers the providers of runs on a worker that carry a VFS grant (CWBA-741), one per run */
   VfscFileProvider( FileProvider desktop, BooleanSupplier onServer, Function<VfsComponentContext, FileProvider> serverProvider,
-                    Predicate<FileSystemOptions> workerRun, Supplier<FileProvider> workerProvider ) {
+                    GrantStorage.Router workers ) {
     this.desktop = Objects.requireNonNull( desktop );
     this.onServer = Objects.requireNonNull( onServer );
     this.serverProvider = Objects.requireNonNull( serverProvider );
-    this.workerRun = Objects.requireNonNull( workerRun );
-    this.workerProvider = Objects.requireNonNull( workerProvider );
+    this.workers = workers;
   }
 
   /**
    * Inside the server, the server's connections as the acting user; in a worker run with a VFS grant, the server's
-   * connections through the grant; otherwise (a desktop, a plain Carte) the connections saved here.
+   * connections through the grant, in the run's own provider and file system; otherwise (a desktop, a plain Carte) the
+   * connections saved here.
    */
-  private FileProvider current( FileSystemOptions options ) throws FileSystemException {
-    if ( !onServer.getAsBoolean() && workerRun.test( options ) ) {
-      FileProvider w = worker;
-      if ( w == null ) {
-        synchronized ( this ) {
-          w = worker;
-          if ( w == null ) {
-            w = workerProvider.get();
-            setUp( w );
-            worker = w;
-          }
-        }
+  private GrantStorage.Routed route( FileSystemOptions options ) throws FileSystemException {
+    if ( !onServer.getAsBoolean() && workers != null ) {
+      GrantStorage.Routed r = workers.route( options, this::setUp );
+      if ( r != null ) {
+        return r;
       }
-      return w;
     }
-    return current();
+    return new GrantStorage.Routed( current(), withoutVariables( options ) );
+  }
+
+  /**
+   * The options without the step's variables, which Kettle adds for vfsc (they carry a worker run's grant). commons-vfs
+   * keys its file systems by the options, and the variables by their object: left in, each step and the
+   * transformation would get file systems of their own, and a folder one of them made would be unknown to the others.
+   */
+  static FileSystemOptions withoutVariables( FileSystemOptions options ) {
+    KettleGenericFileSystemConfigBuilder b = KettleGenericFileSystemConfigBuilder.getInstance();
+    if ( options == null || b.getVariableSpace( options ) == null ) {
+      return options;
+    }
+    FileSystemOptions copy = (FileSystemOptions) options.clone();
+    b.setParameter( copy, "VariableSpace", (VariableSpace) null, "vfsc://" );
+    return copy;
   }
 
   /** The provider for this lookup: the server's when PDI runs inside a started Helix server. */
@@ -125,12 +129,14 @@ public final class VfscFileProvider implements FileProvider, VfsComponent {
 
   @Override
   public FileObject findFile( FileObject baseFile, String uri, FileSystemOptions options ) throws FileSystemException {
-    return current( options ).findFile( baseFile, uri, options );
+    GrantStorage.Routed r = route( options );
+    return r.provider().findFile( baseFile, uri, r.options() );
   }
 
   @Override
   public FileObject createFileSystem( String scheme, FileObject file, FileSystemOptions options ) throws FileSystemException {
-    return current( options ).createFileSystem( scheme, file, options );
+    GrantStorage.Routed r = route( options );
+    return r.provider().createFileSystem( scheme, file, r.options() );
   }
 
   @Override
@@ -180,9 +186,8 @@ public final class VfscFileProvider implements FileProvider, VfsComponent {
     if ( s instanceof VfsComponent ) {
       ( (VfsComponent) s ).close();
     }
-    FileProvider w = worker;
-    if ( w instanceof VfsComponent ) {
-      ( (VfsComponent) w ).close();
+    if ( workers != null ) {
+      workers.close();
     }
   }
 }

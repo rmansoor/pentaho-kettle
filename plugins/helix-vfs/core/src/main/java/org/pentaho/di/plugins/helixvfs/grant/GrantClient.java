@@ -160,8 +160,9 @@ final class GrantClient implements VfsClient {
     String query = q( "connection", connection ) + "&" + q( "path", file.toString() ) + "&overwrite=" + overwrite
       + ( contentType == null ? "" : "&" + q( "contentType", contentType ) );
     URI u = uri( "write", query );
-    HttpRequest.BodyPublisher pub = length >= 0
-      ? HttpRequest.BodyPublishers.fromPublisher( HttpRequest.BodyPublishers.ofInputStream( () -> in ), length )
+    // an empty file (Kettle makes the file before writing it) has no body; the HTTP client refuses a length of 0
+    HttpRequest.BodyPublisher pub = length == 0 ? HttpRequest.BodyPublishers.ofByteArray( new byte[ 0 ] )
+      : length > 0 ? HttpRequest.BodyPublishers.fromPublisher( HttpRequest.BodyPublishers.ofInputStream( () -> in ), length )
       : HttpRequest.BodyPublishers.ofInputStream( () -> in );
     HttpResponse<InputStream> res;
     try {

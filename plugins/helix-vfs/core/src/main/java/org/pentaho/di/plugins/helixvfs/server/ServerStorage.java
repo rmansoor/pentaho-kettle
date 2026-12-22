@@ -72,6 +72,6 @@ final class ServerStorage implements VfsProvider {
     if ( s == null ) {
       throw new VfsException.Unavailable( "This server's VFS connections service is not running." );
     }
-    return new ServerClient( s, user, connection.container() );
+    return org.pentaho.di.plugins.helixvfs.MadeFolders.remembering( new ServerClient( s, user, connection.container() ) );
   }
 }
