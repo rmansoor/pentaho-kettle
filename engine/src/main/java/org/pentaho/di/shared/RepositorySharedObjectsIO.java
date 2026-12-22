@@ -52,6 +52,7 @@ public class RepositorySharedObjectsIO implements SharedObjectsIO {
   // Guards cache map reads/writes and repository cache invalidation calls.
   private final ReentrantLock cacheLock = new ReentrantLock();
   // Implements SharedObjectsIO Node-access lock contract.
+  // Lock order: nodeLock is always taken before cacheLock (see lockAll()).
   private final ReentrantLock nodeLock = new ReentrantLock();
 
   public RepositorySharedObjectsIO( Repository repository, SlaveServersSupplier slaveServerSupplier ) {
@@ -61,8 +62,8 @@ public class RepositorySharedObjectsIO implements SharedObjectsIO {
 
   @SuppressWarnings( "deprecation" ) @Override
   public Map<String, Node> getSharedObjects( String type ) throws KettleException {
+    lockAll();
     try {
-      cacheLock.lock();
       SharedObjectType objectType = SharedObjectType.valueOf( type.toUpperCase() );
       Map<String, Node> cached = cache.get( objectType.getName() );
       if ( cached != null ) {
@@ -80,7 +81,7 @@ public class RepositorySharedObjectsIO implements SharedObjectsIO {
       cache.put( objectType.getName(), result );
       return new HashMap<>( result );
     } finally {
-      cacheLock.unlock();
+      unlockAll();
     }
   }
 
@@ -141,19 +142,19 @@ public class RepositorySharedObjectsIO implements SharedObjectsIO {
 
   @Override
   public Node getSharedObject( String type, String name ) throws KettleException {
+    lockAll();
     try {
-      cacheLock.lock();
       Map<String, Node> nodeMap = getSharedObjects( type );
       return nodeMap.get( SharedObjectsIO.findSharedObjectIgnoreCase( name, nodeMap.keySet() ) );
     } finally {
-      cacheLock.unlock();
+      unlockAll();
     }
   }
 
   @Override
   public void clear( String type ) throws KettleException {
+    lockAll();
     try {
-      cacheLock.lock();
       SharedObjectType objectType = SharedObjectType.valueOf( type.toUpperCase() );
       ObjectId[] ids = null;
       switch ( objectType ) {
@@ -184,14 +185,14 @@ public class RepositorySharedObjectsIO implements SharedObjectsIO {
       }
       cache.remove( objectType.getName() );
     } finally {
-      cacheLock.unlock();
+      unlockAll();
     }
   }
 
   @Override
   public void delete( String type, String name ) throws KettleException {
+    lockAll();
     try {
-      cacheLock.lock();
       SharedObjectType objectType = SharedObjectType.valueOf( type.toUpperCase() );
 
       Map<String, Node> nodeMap = getSharedObjects( type );
@@ -202,7 +203,7 @@ public class RepositorySharedObjectsIO implements SharedObjectsIO {
 
       deleteInner( objectType, existingName );
     } finally {
-      cacheLock.unlock();
+      unlockAll();
     }
   }
 
@@ -240,8 +241,8 @@ public class RepositorySharedObjectsIO implements SharedObjectsIO {
 
   @Override
   public void saveSharedObject( String type, String name, Node node ) throws KettleException {
+    lockAll();
     try {
-      cacheLock.lock();
       SharedObjectType objectType = SharedObjectType.valueOf( type.toUpperCase() );
 
       RepositoryElementInterface repoElement = null;
@@ -264,7 +265,7 @@ public class RepositorySharedObjectsIO implements SharedObjectsIO {
         updateCache( objectType.getName(), name, (SharedObjectInterface<?>) repoElement );
       }
     } finally {
-      cacheLock.unlock();
+      unlockAll();
     }
   }
 
@@ -283,13 +284,29 @@ public class RepositorySharedObjectsIO implements SharedObjectsIO {
 
   @Override
   public void clearCache() {
+    lockAll();
     try {
-      cacheLock.lock();
       cache.clear();
       repository.clearSharedObjectCache();
     } finally {
-      cacheLock.unlock();
+      unlockAll();
     }
+  }
+
+  /**
+   * Takes nodeLock and then cacheLock. Every method that reads or writes the cache goes through here, so the two
+   * locks are always taken in the same order. Loading or saving cluster schemas calls the slave server supplier, which
+   * goes back through a SlaveServerManager and takes nodeLock; holding nodeLock first keeps that from waiting on a
+   * thread that holds nodeLock and wants cacheLock (CWDI-342).
+   */
+  private void lockAll() {
+    nodeLock.lock();
+    cacheLock.lock();
+  }
+
+  private void unlockAll() {
+    cacheLock.unlock();
+    nodeLock.unlock();
   }
 
   @Override
