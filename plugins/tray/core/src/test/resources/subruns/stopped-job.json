@@ -1,0 +1,30 @@
+{
+  "about": "What each entry of a stopped job is called. The same file is in pentaho-platform (extensions and the two web apps read it) and in pentaho-kettle (plugins/tray); kettle-tray describes the rule in api/openapi.yaml. Change them together.",
+  "words": { "en": "Ended when the job was stopped", "de": "Beendet, als der Job gestoppt wurde" },
+  "cases": [
+    {
+      "name": "stopped while two entries ran side by side",
+      "stopped": true,
+      "events": [["Start", "start"], ["Start", "ok"], ["Left", "start"], ["Right", "start"], ["Left", "ok"], ["After left", "start"], ["Right", "ok"], ["After left", "ok"]],
+      "entries": ["Start finished true", "Left finished true", "Right stopped -", "After left stopped -"]
+    },
+    {
+      "name": "the same, but nobody stopped it",
+      "stopped": false,
+      "events": [["Start", "start"], ["Start", "ok"], ["Left", "start"], ["Right", "start"], ["Left", "ok"], ["After left", "start"], ["Right", "ok"], ["After left", "ok"]],
+      "entries": ["Start finished true", "Left finished true", "Right finished true", "After left finished true"]
+    },
+    {
+      "name": "stopped before its first entry ended",
+      "stopped": true,
+      "events": [["Start", "start"]],
+      "entries": ["Start stopped -"]
+    },
+    {
+      "name": "stopped after an entry had failed",
+      "stopped": true,
+      "events": [["Load", "start"], ["Load", "ok"], ["Abort", "start"], ["Abort", "failed"]],
+      "entries": ["Load finished true", "Abort failed false"]
+    }
+  ]
+}

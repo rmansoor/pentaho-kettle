@@ -207,7 +207,18 @@ public class WebServer {
     constraintMapping.setConstraint( constraint );
     constraintMapping.setPathSpec( "/*" );
 
-    securityHandler.setConstraintMappings( new ConstraintMapping[] { constraintMapping } );
+    // Tray's calls (CWDI-217) carry Tray's own signature, made with the worker's Tray secret, instead of a Carte login.
+    // The Tray plugin's servlets check it and refuse any unsigned call; without the plugin these paths are 404.
+    List<ConstraintMapping> mappings = new ArrayList<>();
+    mappings.add( constraintMapping );
+    for ( String tray : new String[] { "trayRun", "trayStop", "trayControl", "trayLog", "trayDetails" } ) {
+      ConstraintMapping open = new ConstraintMapping();
+      open.setConstraint( Constraint.ALLOWED );
+      open.setPathSpec( "/kettle/" + tray + "/*" );
+      mappings.add( open );
+    }
+
+    securityHandler.setConstraintMappings( mappings.toArray( new ConstraintMapping[ 0 ] ) );
     securityHandler.setAuthenticator( new BasicAuthenticator() );
 
     

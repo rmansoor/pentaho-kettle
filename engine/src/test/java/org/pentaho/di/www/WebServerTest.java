@@ -14,6 +14,7 @@
 package org.pentaho.di.www;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.mock;
@@ -161,6 +162,27 @@ public class WebServerTest {
     }
     webServerNg.setWebServerShutdownHandler( null ); // disable system.exit
     webServerNg.stopServer();
+  }
+
+  /** Tray's calls carry its own signature, so they must reach the Tray plugin without a Carte login; nothing else may. */
+  @Test
+  public void trayPathsNeedNoCarteLoginAndEveryOtherPathDoes() throws Exception {
+    for ( String path : new String[] { "trayRun", "trayStop", "trayControl", "trayLog", "trayDetails" } ) {
+      assertNotEquals( path, 401, statusWithoutLogin( "/kettle/" + path + "/" ) );
+    }
+    assertEquals( 401, statusWithoutLogin( "/kettle/status/" ) );
+    assertEquals( 401, statusWithoutLogin( "/kettle/trayOther/" ) );
+  }
+
+  private static int statusWithoutLogin( String path ) throws Exception {
+    java.net.HttpURLConnection c =
+      (java.net.HttpURLConnection) new java.net.URI( "http", null, HOST_NAME, PORT, path, null, null ).toURL()
+        .openConnection();
+    try {
+      return c.getResponseCode();
+    } finally {
+      c.disconnect();
+    }
   }
 
   private List<ServerConnector> getServerConnectors( WebServer wServer ) {
