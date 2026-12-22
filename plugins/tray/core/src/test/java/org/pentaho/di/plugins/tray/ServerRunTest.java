@@ -101,6 +101,8 @@ public class ServerRunTest {
     System.setProperty( "KETTLE_HOME", home.toString() );
     forgetSharedConnections();
     KettleEnvironment.init( false );
+    // Read again: when an earlier test class started Kettle, init doesn't read this home's kettle.properties.
+    org.pentaho.di.core.util.EnvUtil.environmentInit();
     org.pentaho.di.core.plugins.StepPluginType.getInstance().handlePluginAnnotation(
       org.pentaho.di.trans.steps.metainject.MetaInjectMeta.class,
       org.pentaho.di.trans.steps.metainject.MetaInjectMeta.class.getAnnotation( org.pentaho.di.core.annotations.Step.class ),
@@ -117,6 +119,7 @@ public class ServerRunTest {
   @AfterClass
   public static void back() {
     KettleLogStore.getAppender().setFilter( null );
+    System.clearProperty( WORKER_SETTING );
     if ( oldHome == null ) {
       System.clearProperty( "KETTLE_HOME" );
     } else {
