@@ -42,9 +42,9 @@ import org.pentaho.di.trans.step.StepInterface;
 import org.pentaho.di.www.cache.CarteStatusCache;
 import org.w3c.dom.Document;
 
-import javax.servlet.ServletOutputStream;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -93,6 +93,13 @@ public class StatusPagesTextTest {
     when( response.getOutputStream() ).thenReturn( new ServletOutputStream() {
       @Override public void write( int b ) {
         bytes.write( b );
+      }
+
+      @Override public boolean isReady() {
+        return true;
+      }
+
+      @Override public void setWriteListener( jakarta.servlet.WriteListener listener ) {
       }
     } );
     TransMeta transMeta = mock( TransMeta.class );
