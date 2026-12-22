@@ -1,0 +1,76 @@
+/*! ******************************************************************************
+ *
+ * Pentaho
+ *
+ * Copyright (C) 2026 by Pentaho Canada Inc. : http://www.pentaho.com
+ *
+ * Use of this software is governed by the Business Source License included
+ * in the LICENSE.TXT file.
+ *
+ * Change Date: 2030-06-15
+ ******************************************************************************/
+
+package org.pentaho.di.plugins.helixvfs;
+
+import io.github.rmansoor.vfs.VfsConnection;
+import io.github.rmansoor.vfs.VfsPath;
+import org.junit.Test;
+import org.pentaho.di.connections.annotations.Encrypted;
+
+import java.util.Map;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+public class CloudStorageDetailsTest {
+
+  private static final String SECRET = "s3cr3t-value-never-shown";
+
+  static CloudStorageDetails s3( String name ) {
+    CloudStorageDetails d = new CloudStorageDetails();
+    d.setName( name );
+    d.setStorageType( "s3" );
+    d.setContainer( "sales-bucket" );
+    d.setPrefix( "/exports/2026/" );
+    d.setAuthMethod( "keys" );
+    d.settingsMap( Map.of( "accessKey", "AKIATEST", "region", "eu-west-1", "endpoint", "" ) );
+    d.secretsMap( Map.of( "secretKey", SECRET ) );
+    return d;
+  }
+
+  @Test
+  public void settingsAndSecretsAreKeptApartAndEmptyValuesDropped() {
+    CloudStorageDetails d = s3( "sales" );
+    assertEquals( Map.of( "accessKey", "AKIATEST", "region", "eu-west-1" ), d.settingsMap() );
+    assertEquals( Map.of( "secretKey", SECRET ), d.secretsMap() );
+    assertFalse( d.getSettings().contains( SECRET ) );
+  }
+
+  @Test
+  public void theSecretsFieldIsEncryptedByPdiAndTheSettingsAreNot() throws Exception {
+    assertNotNull( CloudStorageDetails.class.getDeclaredField( "secrets" ).getAnnotation( Encrypted.class ) );
+    assertNull( CloudStorageDetails.class.getDeclaredField( "settings" ).getAnnotation( Encrypted.class ) );
+  }
+
+  @Test
+  public void toStringNamesTheSecretsButNeverTheirValues() {
+    String s = s3( "sales" ).toString();
+    assertFalse( s, s.contains( SECRET ) );
+    assertTrue( s, s.contains( "secretKey" ) );
+  }
+
+  @Test
+  public void theLibrarysConnectionHasNoSecretAndATrimmedPrefix() throws Exception {
+    VfsConnection c = s3( "sales" ).toVfsConnection();
+    assertEquals( "s3", c.type() );
+    assertEquals( "sales", c.name() );
+    assertEquals( "sales-bucket", c.container() );
+    assertEquals( VfsPath.of( "exports/2026" ), c.prefix() );
+    assertEquals( "keys", c.authMethod() );
+    assertFalse( c.settings().containsValue( SECRET ) );
+    assertEquals( "vfsc", s3( "x" ).getType() );
+  }
+}

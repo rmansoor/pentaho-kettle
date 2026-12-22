@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ******************************************************************************
+ *
+ * Pentaho
+ *
+ * Copyright (C) 2026 by Pentaho Canada Inc. : http://www.pentaho.com
+ *
+ * Use of this software is governed by the Business Source License included
+ * in the LICENSE.TXT file.
+ *
+ * Change Date: 2030-06-15
+ ******************************************************************************* -->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.pentaho.di.plugins</groupId>
+    <artifactId>helix-vfs</artifactId>
+    <version>11.1.0.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>pdi-helix-vfs-core</artifactId>
+  <packaging>jar</packaging>
+  <name>PDI Helix cloud storage (VFS) connections: core</name>
+
+  <dependencies>
+    <!-- the shared storage library: no Kettle imports; Kettle depends on it -->
+    <dependency>
+      <groupId>io.github.rmansoor.vfs</groupId>
+      <artifactId>vfs-core</artifactId>
+      <version>${helix-vfs-lib.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.rmansoor.vfs</groupId>
+      <artifactId>vfs-commons</artifactId>
+      <version>${helix-vfs-lib.version}</version>
+      <exclusions>
+        <!-- commons-vfs2 2.10.0 comes from PDI -->
+        <exclusion>
+          <groupId>org.apache.commons</groupId>
+          <artifactId>commons-vfs2</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>io.github.rmansoor.vfs</groupId>
+      <artifactId>vfs-s3</artifactId>
+      <version>${helix-vfs-lib.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.rmansoor.vfs</groupId>
+      <artifactId>vfs-azure</artifactId>
+      <version>${helix-vfs-lib.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.rmansoor.vfs</groupId>
+      <artifactId>vfs-gcs</artifactId>
+      <version>${helix-vfs-lib.version}</version>
+    </dependency>
+
+    <!-- from PDI -->
+    <dependency>
+      <groupId>org.apache.commons</groupId>
+      <artifactId>commons-vfs2</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>pentaho-kettle</groupId>
+      <artifactId>kettle-core</artifactId>
+      <version>${pdi.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>pentaho-kettle</groupId>
+      <artifactId>kettle-engine</artifactId>
+      <version>${pdi.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>pentaho-kettle</groupId>
+      <artifactId>kettle-ui-swt</artifactId>
+      <version>${pdi.version}</version>
+      <scope>provided</scope>
+      <exclusions>
+        <exclusion>
+          <artifactId>commons-httpclient</artifactId>
+          <groupId>commons-httpclient</groupId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <!-- Java time types for the Azure and Google SDKs: PDI ships Jackson itself but not this module, so the plugin
+         brings it, at PDI's Jackson version -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.datatype</groupId>
+      <artifactId>jackson-datatype-jsr310</artifactId>
+      <exclusions>
+        <exclusion>
+          <groupId>*</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+      <scope>provided</scope>
+    </dependency>
+
+    <!-- tests -->
+    <dependency>
+      <groupId>io.github.rmansoor.vfs</groupId>
+      <artifactId>vfs-local</artifactId>
+      <version>${helix-vfs-lib.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>junit</groupId>
+      <artifactId>junit</artifactId>
+      <version>4.13.2</version>
+      <scope>test</scope>
+    </dependency>
+    <!-- PDI's own test plugins (the password encoder) for KettleEnvironment.init -->
+    <dependency>
+      <groupId>pentaho-kettle</groupId>
+      <artifactId>kettle-core</artifactId>
+      <version>${pdi.version}</version>
+      <classifier>tests</classifier>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers</artifactId>
+      <version>2.0.5</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-simple</artifactId>
+      <version>2.0.12</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.mockito</groupId>
+      <artifactId>mockito-core</artifactId>
+      <version>${mockito.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <systemPropertyVariables>
+            <!-- without Docker the emulator tests are skipped; CI sets this to fail them instead -->
+            <helixvfs.emulators.required>${helixvfs.emulators.required}</helixvfs.emulators.required>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+  <properties>
+    <helixvfs.emulators.required>false</helixvfs.emulators.required>
+  </properties>
+</project>
