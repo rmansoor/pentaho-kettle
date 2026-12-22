@@ -1,0 +1,284 @@
+/*! ******************************************************************************
+ *
+ * Pentaho Data Integration
+ *
+ * Copyright (C) 2026 by Hitachi Vantara : http://www.pentaho.com
+ *
+ *******************************************************************************
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ ******************************************************************************/
+
+
+package org.pentaho.di.plugins.tray;
+
+import java.util.Map;
+import java.util.UUID;
+
+import org.pentaho.di.core.exception.KettleException;
+import org.pentaho.di.core.logging.LogChannel;
+import org.pentaho.di.core.logging.LogLevel;
+import org.pentaho.di.core.logging.LoggingObjectType;
+import org.pentaho.di.core.logging.SimpleLoggingObject;
+import org.pentaho.di.core.parameters.UnknownParamException;
+import org.pentaho.di.core.util.Utils;
+import org.pentaho.di.job.Job;
+import org.pentaho.di.job.JobConfiguration;
+import org.pentaho.di.job.JobExecutionConfiguration;
+import org.pentaho.di.job.JobMeta;
+import org.pentaho.di.repository.ObjectId;
+import org.pentaho.di.repository.Repository;
+import org.pentaho.di.repository.RepositoryDirectory;
+import org.pentaho.di.repository.RepositoryDirectoryInterface;
+import org.pentaho.di.trans.Trans;
+import org.pentaho.di.trans.TransConfiguration;
+import org.pentaho.di.trans.TransExecutionConfiguration;
+import org.pentaho.di.trans.TransMeta;
+import org.pentaho.di.www.JobMap;
+import org.pentaho.di.www.SlaveServerConfig;
+import org.pentaho.di.www.SocketRepository;
+import org.pentaho.di.www.TransformationMap;
+
+/**
+ * Starts a job or transformation in the background, registered in Carte's maps like {@code executeJob} does, so it
+ * shows on {@code /kettle/status/} and in the heartbeat's run updates (with {@code TRAY_JOB_ID} set). Unlike
+ * {@code executeTrans}, it returns as soon as the run has started.
+ *
+ * <p>When the running {@link TrayRegistrationService} has a secret, a {@link RunEventPusher} is started for each
+ * dispatched run and {@link RunEventAttacher} wires it to the Kettle listeners (CWDI-209).
+ */
+public class KettleRunStarter implements TrayRunServlet.RunStarter {
+
+  /** Creates a pusher for a dispatched run; replaced in tests. */
+  interface PusherFactory {
+    /** Returns a started pusher, or {@code null} when event relay is not configured (no secret yet). */
+    RunEventPusher create( String trayJobId, String carteId );
+  }
+
+  private final TransformationMap transformations;
+  private final JobMap jobs;
+  private final SocketRepository sockets;
+  private final PusherFactory pusherFactory;
+
+  public KettleRunStarter( TransformationMap transformations, JobMap jobs, SocketRepository sockets ) {
+    this( transformations, jobs, sockets, livePusherFactory() );
+  }
+
+  KettleRunStarter( TransformationMap transformations, JobMap jobs, SocketRepository sockets,
+                    PusherFactory pusherFactory ) {
+    this.transformations = transformations;
+    this.jobs = jobs;
+    this.sockets = sockets;
+    this.pusherFactory = pusherFactory;
+  }
+
+  /**
+   * Returns a factory that creates real pushers from the live registration, or null pushers when the secret or Tray
+   * URL is not yet available.
+   */
+  static PusherFactory livePusherFactory() {
+    return ( trayJobId, carteId ) -> {
+      TrayRegistrationService reg = TrayCarte.running();
+      if ( reg == null || reg.secret() == null ) {
+        return null; // not registered with Tray: no one to send events to
+      }
+      TrayConfig config = reg.config();
+      return RunEventPusher.start( config.getUrl(), config.getToken(), trayJobId, config.getWorkerId(), carteId,
+        reg::secret, new LogChannel( "TrayEvents" ) );
+    };
+  }
+
+  @Override
+  public TrayRunServlet.Started start( TrayRunRequest r ) throws TrayRunServlet.NotFoundException, KettleException {
+    Repository repository = r.repository ? repository( r ) : null;
+    LogLevel logLevel = r.logLevel == null ? LogLevel.BASIC : LogLevel.getLogLevelForCode( r.logLevel );
+    String carteId = UUID.randomUUID().toString();
+    SimpleLoggingObject logObject = new SimpleLoggingObject( TrayRunServlet.CONTEXT_PATH, LoggingObjectType.CARTE, null );
+    logObject.setContainerObjectId( carteId );
+    logObject.setLogLevel( logLevel );
+    return r.kind == TrayRunRequest.Kind.TRANS
+      ? startTrans( r, repository, logLevel, carteId, logObject )
+      : startJob( r, repository, logLevel, carteId, logObject );
+  }
+
+  private TrayRunServlet.Started startTrans( TrayRunRequest r, Repository repository, LogLevel logLevel, String carteId,
+                                             SimpleLoggingObject logObject )
+    throws TrayRunServlet.NotFoundException, KettleException {
+    TransMeta meta;
+    if ( repository == null ) {
+      meta = new TransMeta( existing( r.path ) );
+    } else {
+      RepositoryDirectoryInterface dir = directory( repository, r.path );
+      ObjectId id = repository.getTransformationID( name( r.path ), dir );
+      if ( id == null ) {
+        throw new TrayRunServlet.NotFoundException( "no transformation " + r.path + " in the repository" );
+      }
+      meta = repository.loadTransformation( id, null );
+    }
+    // Same as executeTrans: declared parameters get their values, everything else is a variable. The Trans
+    // constructor copies both from the meta and activates the parameters.
+    String[] declared = meta.listParameters();
+    for ( Map.Entry<String, String> p : r.parameters.entrySet() ) {
+      if ( contains( declared, p.getKey() ) ) {
+        try {
+          meta.setParameterValue( p.getKey(), p.getValue() );
+        } catch ( UnknownParamException e ) {
+          meta.setVariable( p.getKey(), p.getValue() );
+        }
+      } else {
+        meta.setVariable( p.getKey(), p.getValue() );
+      }
+    }
+    r.variables.forEach( meta::setVariable );
+    meta.setVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE, r.trayJobId );
+
+    TransExecutionConfiguration config = new TransExecutionConfiguration();
+    config.setLogLevel( logLevel );
+    Trans trans = new Trans( meta, logObject );
+    trans.setRepository( repository );
+    trans.setSocketRepository( sockets );
+    // Holds its slot from the moment it is in Carte's list (CWDI-341), while the steps are prepared.
+    RunEnds.starting( carteId );
+    try {
+      transformations.addTransformation( meta.getName(), carteId, trans, new TransConfiguration( meta, config ) );
+      trans.setContainerObjectId( carteId );
+      trans.prepareExecution( null );
+      // Live events to Tray (CWDI-209): attached once the steps exist, before they start.
+      RunEventPusher pusher = pusherFactory.create( r.trayJobId, carteId );
+      RunEventAttacher.Detach events = pusher == null ? null : RunEventAttacher.attach( trans, pusher );
+      try {
+        trans.startThreads();
+      } catch ( KettleException | RuntimeException e ) {
+        if ( events != null ) {
+          events.detach();
+        }
+        throw e;
+      }
+    } finally {
+      RunEnds.started( carteId, 0 );
+    }
+    return new TrayRunServlet.Started( carteId, meta.getName() );
+  }
+
+  private TrayRunServlet.Started startJob( TrayRunRequest r, Repository repository, LogLevel logLevel, String carteId,
+                                           SimpleLoggingObject logObject )
+    throws TrayRunServlet.NotFoundException, KettleException {
+    JobMeta meta;
+    if ( repository == null ) {
+      meta = new JobMeta( existing( r.path ), null );
+    } else {
+      RepositoryDirectoryInterface dir = directory( repository, r.path );
+      ObjectId id = repository.getJobId( name( r.path ), dir );
+      if ( id == null ) {
+        throw new TrayRunServlet.NotFoundException( "no job " + r.path + " in the repository" );
+      }
+      meta = repository.loadJob( id, null );
+    }
+    String[] declared = meta.listParameters();
+    for ( Map.Entry<String, String> p : r.parameters.entrySet() ) {
+      if ( contains( declared, p.getKey() ) ) {
+        try {
+          meta.setParameterValue( p.getKey(), p.getValue() );
+        } catch ( UnknownParamException e ) {
+          meta.setVariable( p.getKey(), p.getValue() );
+        }
+      } else {
+        meta.setVariable( p.getKey(), p.getValue() );
+      }
+    }
+
+    JobExecutionConfiguration config = new JobExecutionConfiguration();
+    config.setLogLevel( logLevel );
+    Job job = new Job( repository, meta, logObject );
+    // A Job doesn't take variables from its meta when it is built: set them up as Kitchen does.
+    job.initializeVariablesFrom( null );
+    job.getJobMeta().setInternalKettleVariables( job );
+    for ( String v : meta.listVariables() ) {
+      job.setVariable( v, meta.getVariable( v ) );
+    }
+    r.variables.forEach( job::setVariable );
+    job.setVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE, r.trayJobId );
+    job.copyParametersFrom( meta );
+    job.activateParameters();
+    job.setSocketRepository( sockets );
+    // Holds its slot from the moment it is in Carte's list (CWDI-341) until its thread runs it.
+    RunEnds.starting( carteId );
+    boolean began = false;
+    try {
+      jobs.addJob( meta.getName(), carteId, job, new JobConfiguration( meta, config ) );
+      job.setContainerObjectId( carteId );
+      // Live events to Tray (CWDI-209), before the job starts.
+      RunEventPusher pusher = pusherFactory.create( r.trayJobId, carteId );
+      RunEventAttacher.Detach events = pusher == null ? null : RunEventAttacher.attach( job, pusher );
+      try {
+        job.start();
+        began = true;
+      } catch ( RuntimeException e ) {
+        if ( events != null ) {
+          events.detach();
+        }
+        throw e;
+      }
+    } finally {
+      // The job's own thread may take a moment to call it running.
+      RunEnds.started( carteId, began ? RunEnds.JOB_START_GRACE_MS : 0 );
+    }
+    return new TrayRunServlet.Started( carteId, meta.getName() );
+  }
+
+  /** Repository sources use the repository this Carte is configured with (carte config {@code <repository>}). */
+  private Repository repository( TrayRunRequest r ) throws TrayRunServlet.NotFoundException, KettleException {
+    SlaveServerConfig config = transformations.getSlaveServerConfig();
+    if ( config == null || Utils.isEmpty( config.getRepositoryId() ) ) {
+      throw new TrayRunServlet.NotFoundException( "this Carte has no repository configured" );
+    }
+    if ( r.repositoryName != null && !r.repositoryName.equals( config.getRepositoryId() ) ) {
+      throw new TrayRunServlet.NotFoundException(
+        "this Carte uses repository " + config.getRepositoryId() + ", not " + r.repositoryName );
+    }
+    return config.getRepository();
+  }
+
+  private static RepositoryDirectoryInterface directory( Repository repository, String path )
+    throws TrayRunServlet.NotFoundException, KettleException {
+    int slash = path.lastIndexOf( RepositoryDirectory.DIRECTORY_SEPARATOR );
+    String dirPath = slash <= 0 ? "/" : path.substring( 0, slash );
+    RepositoryDirectoryInterface dir = repository.loadRepositoryDirectoryTree().findDirectory( dirPath );
+    if ( dir == null ) {
+      throw new TrayRunServlet.NotFoundException( "no folder " + dirPath + " in the repository" );
+    }
+    return dir;
+  }
+
+  private static String name( String path ) {
+    return path.substring( path.lastIndexOf( RepositoryDirectory.DIRECTORY_SEPARATOR ) + 1 );
+  }
+
+  /** A plain local path that doesn't exist is a clear 404; URLs and VFS paths are left to Kettle to resolve. */
+  private static String existing( String path ) throws TrayRunServlet.NotFoundException {
+    if ( !path.contains( "://" ) && !path.startsWith( "zip:" ) && !new java.io.File( path ).isFile() ) {
+      throw new TrayRunServlet.NotFoundException( "no file " + path + " on this worker" );
+    }
+    return path;
+  }
+
+  private static boolean contains( String[] names, String name ) {
+    for ( String n : names ) {
+      if ( n.equals( name ) ) {
+        return true;
+      }
+    }
+    return false;
+  }
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<job><name>nested</name><parameters/>
+<entries>
+<entry><name>START</name><type>SPECIAL</type><start>Y</start><dummy>N</dummy><repeat>N</repeat><schedulerType>0</schedulerType><intervalSeconds>0</intervalSeconds><intervalMinutes>60</intervalMinutes><hour>12</hour><minutes>0</minutes><weekDay>1</weekDay><DayOfMonth>1</DayOfMonth><parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>50</xloc><yloc>50</yloc></entry>
+<entry><name>Inner</name><type>TRANS</type><specification_method>filename</specification_method><filename>${KTR}</filename><arg_from_previous>N</arg_from_previous><params_from_previous>N</params_from_previous><exec_per_row>N</exec_per_row><clear_rows>N</clear_rows><clear_files>N</clear_files><set_logfile>N</set_logfile><loglevel>Basic</loglevel><cluster>N</cluster><wait_until_finished>Y</wait_until_finished><parameters><pass_all_parameters>Y</pass_all_parameters></parameters><parallel>N</parallel><draw>Y</draw><nr>0</nr><xloc>200</xloc><yloc>50</yloc></entry>
+</entries>
+<hops><hop><from>START</from><to>Inner</to><from_nr>0</from_nr><to_nr>0</to_nr><enabled>Y</enabled><evaluation>Y</evaluation><unconditional>Y</unconditional></hop></hops>
+</job>

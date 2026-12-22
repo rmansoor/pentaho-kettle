@@ -1,0 +1,104 @@
+/*! ******************************************************************************
+ *
+ * Pentaho Data Integration
+ *
+ * Copyright (C) 2026 by Hitachi Vantara : http://www.pentaho.com
+ *
+ *******************************************************************************
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ ******************************************************************************/
+
+package org.pentaho.di.plugins.tray;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.stream.Collectors;
+
+import org.pentaho.di.job.Job;
+import org.pentaho.di.trans.Trans;
+import org.pentaho.di.www.CarteObjectEntry;
+import org.pentaho.di.www.JobMap;
+import org.pentaho.di.www.TransformationMap;
+
+/** The transformations and jobs this Carte holds, read the same way GetStatusServlet does. */
+public class CarteRunSource implements WorkerSnapshot.RunSource {
+
+  /** Carte variable Tray sets on runs it dispatches, so the run can be matched to Tray's job. */
+  public static final String TRAY_JOB_ID_VARIABLE = "TRAY_JOB_ID";
+
+  private final TransformationMap transformations;
+  private final JobMap jobs;
+
+  public CarteRunSource( TransformationMap transformations, JobMap jobs ) {
+    this.transformations = transformations;
+    this.jobs = jobs;
+  }
+
+  @Override
+  public List<WorkerSnapshot.Run> currentRuns() {
+    List<WorkerSnapshot.Run> runs = new ArrayList<>();
+    for ( CarteObjectEntry entry : transformations.getTransformationObjects() ) {
+      Trans trans = transformations.getTransformation( entry );
+      if ( trans != null ) {
+        int errors = trans.getErrors();
+        String status = status( trans.getStatus(), trans.isStopped(), errors );
+        Instant began = instant( trans.getCurrentDate() );
+        runs.add( new WorkerSnapshot.Run( entry.getId(), "trans", entry.getName(), status,
+          errors > 0 ? errors + ( errors == 1 ? " error" : " errors" ) : null, began,
+          trans.isFinishedOrStopped() && !trans.isRunning() ? end( trans, began, trans.getLogDate() ) : null,
+          trans.getVariable( TRAY_JOB_ID_VARIABLE ), RunEnds.isStarting( entry.getId(), status ) ) );
+      }
+    }
+    for ( CarteObjectEntry entry : jobs.getJobObjects() ) {
+      Job job = jobs.getJob( entry );
+      if ( job != null ) {
+        int errors = job.getErrors();
+        String status = status( job.getStatus(), job.isStopped(), errors );
+        Instant began = instant( job.getCurrentDate() );
+        runs.add( new WorkerSnapshot.Run( entry.getId(), "job", entry.getName(), status,
+          errors > 0 ? errors + ( errors == 1 ? " error" : " errors" ) : null, began,
+          ( job.isFinished() || job.isStopped() ) && !job.isActive() ? end( job, began, job.getLogDate() ) : null,
+          job.getVariable( TRAY_JOB_ID_VARIABLE ), RunEnds.isStarting( entry.getId(), status ) ) );
+      }
+    }
+    // Read with every heartbeat, so what is kept of a run's sub-runs goes soon after Carte drops the run.
+    TrayJobStartExtensionPoint.SUB_RUNS.retain( runs.stream().map( r -> r.carteId ).collect( Collectors.toSet() ) );
+    return runs;
+  }
+
+  /** Kettle calls a run that was stopped "Finished" once its last step or entry has ended. */
+  private static String status( String kettles, boolean stopped, int errors ) {
+    return stopped && errors == 0 && Trans.STRING_FINISHED.equals( kettles ) ? Trans.STRING_STOPPED : kettles;
+  }
+
+  /**
+   * When the run ended (CWDI-341): noted when Kettle said so. Kettle's own log date is only that end when a log table is
+   * written, so it is used only for a run that ended before this plugin was there to note it.
+   */
+  private static Instant end( Object run, Instant began, Date logDate ) {
+    Instant noted = RunEnds.endOf( run, began );
+    return noted != null ? noted : instant( logDate );
+  }
+
+  /**
+   * Kettle's getStartDate/getEndDate are the log table's date range (getStartDate is Const.MIN_DATE, 1900, without a
+   * log table), not when the run ran. getCurrentDate is set when execution begins and getLogDate again when it ends.
+   */
+  private static Instant instant( Date d ) {
+    return d == null ? null : d.toInstant();
+  }
+}

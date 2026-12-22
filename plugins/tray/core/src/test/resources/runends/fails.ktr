@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- one row, then a failure after a second -->
+<transformation><info><name>fails</name><trans_type>Normal</trans_type></info>
+<order><hop><from>gen</from><to>fail</to><enabled>Y</enabled></hop></order>
+<step><name>gen</name><type>RowGenerator</type><distribute>Y</distribute><copies>1</copies><GUI><xloc>64</xloc><yloc>72</yloc><draw>Y</draw></GUI><fields><field><name>a</name><type>String</type><nullif>x</nullif><length>-1</length><precision>-1</precision><set_empty_string>N</set_empty_string></field></fields><limit>1</limit><never_ending>N</never_ending></step>
+<step><name>fail</name><type>UserDefinedJavaClass</type><distribute>Y</distribute><copies>1</copies><GUI><xloc>176</xloc><yloc>72</yloc><draw>Y</draw></GUI><definitions><definition><class_type>TRANSFORM_CLASS</class_type><class_name>Processor</class_name><class_source><![CDATA[
+public boolean processRow(StepMetaInterface smi, StepDataInterface sdi) throws KettleException {
+  Object[] r = getRow();
+  if (r == null) {
+    setOutputDone();
+    return false;
+  }
+  try {
+    Thread.sleep(1000);
+  } catch (InterruptedException e) {
+    return false;
+  }
+  throw new KettleException("this step fails on purpose");
+}
+]]></class_source></definition></definitions><fields/><clear_result_fields>N</clear_result_fields><info_steps/><target_steps/><usage_parameters/></step>
+</transformation>

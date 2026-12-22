@@ -57,6 +57,7 @@
         <module>metastore-locator</module>
         <module>repository-locator</module>
         <module>rss</module>
+        <module>tray</module>
         <module>mondrianinput</module>
         <module>avro-format</module>
         <module>get-repository-names</module>
