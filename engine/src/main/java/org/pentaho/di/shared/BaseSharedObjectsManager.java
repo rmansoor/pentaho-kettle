@@ -42,7 +42,7 @@ public abstract class BaseSharedObjectsManager<T extends SharedObjectInterface<T
   private final WeakHashMap<UpdateSubscriber, Void> changeSubscribers = new WeakHashMap<>();
 
   private Map<String, T> sharedObjectsMap = new HashMap<>();
-  private volatile boolean initialized = false;
+  private boolean initialized = false;
   String sharedObjectType;
 
   protected BaseSharedObjectsManager( String type, SharedObjectsIO sharedObjectsIO ) {
@@ -51,32 +51,52 @@ public abstract class BaseSharedObjectsManager<T extends SharedObjectInterface<T
   }
 
   /**
-   * Call the SharedObject type specific method to populate the internal map
+   * Work done while holding this manager's locks.
+   */
+  @FunctionalInterface
+  private interface LockedWork<R> {
+    R run() throws KettleException;
+  }
+
+  /**
+   * Runs the work while holding the SharedObjectsIO lock and then this manager's monitor, always in that order.
+   * <p>
+   * Several managers share one SharedObjectsIO, and some of them call each other while loading (a cluster schema
+   * needs the slave servers). Taking the SharedObjectsIO lock first means a thread that holds any manager's monitor
+   * already holds the SharedObjectsIO lock, so two threads can never wait on each other's manager monitors. The old
+   * order (monitor first, then the SharedObjectsIO lock) let one thread hold the cluster schema manager and the
+   * SharedObjectsIO lock while waiting for the slave server manager, while another thread held the slave server
+   * manager and waited for the SharedObjectsIO lock.
+   */
+  private <R> R withLock( LockedWork<R> work ) throws KettleException {
+    sharedObjectsIO.lock();
+    try {
+      synchronized ( this ) {
+        return work.run();
+      }
+    } finally {
+      sharedObjectsIO.unlock();
+    }
+  }
+
+  /**
+   * Call the SharedObject type specific method to populate the internal map. Must be called from inside
+   * {@link #withLock(LockedWork)}.
    * 
    * @throws KettleException
    */
   private void populateSharedObjectMap() throws KettleException {
-    if ( !initialized ) {
-      synchronized ( this ) {
-        if ( !initialized ) {
-          try {
-            sharedObjectsIO.lock();
-            Map<String, Node> nodeMap = sharedObjectsIO.getSharedObjects( sharedObjectType );
-            Map<String, T> localSharedObjectMap = new HashMap<>();
-            for ( String name : nodeMap.keySet() ) {
-              T sharedObject = createSharedObjectUsingNode( nodeMap.get( name ) );
-              if ( !localSharedObjectMap.containsKey( name ) ) {
-                localSharedObjectMap.put( name, sharedObject );
-              }
-            }
-            sharedObjectsMap = localSharedObjectMap;
-          } finally {
-            sharedObjectsIO.unlock();
-          }
-        }
-      }
-      initialized = true;
+    if ( initialized ) {
+      return;
     }
+    Map<String, Node> nodeMap = sharedObjectsIO.getSharedObjects( sharedObjectType );
+    Map<String, T> localSharedObjectMap = new HashMap<>();
+    for ( Map.Entry<String, Node> entry : nodeMap.entrySet() ) {
+      T sharedObject = createSharedObjectUsingNode( entry.getValue() );
+      localSharedObjectMap.putIfAbsent( entry.getKey(), sharedObject );
+    }
+    sharedObjectsMap = localSharedObjectMap;
+    initialized = true;
   }
 
   /**
@@ -100,13 +120,11 @@ public abstract class BaseSharedObjectsManager<T extends SharedObjectInterface<T
    */
 
   @Override
-  public synchronized void add( T sharedObjectInterface ) throws KettleException {
-    populateSharedObjectMap();
-    String name = sharedObjectInterface.getName();
-    Node node = sharedObjectInterface.toNode();
-
-    try {
-      sharedObjectsIO.lock();
+  public void add( T sharedObjectInterface ) throws KettleException {
+    withLock( () -> {
+      populateSharedObjectMap();
+      String name = sharedObjectInterface.getName();
+      Node node = sharedObjectInterface.toNode();
 
       String existingName = SharedObjectsIO.findSharedObjectIgnoreCase( name, sharedObjectsMap.keySet() );
       if ( existingName != null && !existingName.equals( name ) ) {
@@ -122,9 +140,8 @@ public abstract class BaseSharedObjectsManager<T extends SharedObjectInterface<T
       T readBack = createSharedObjectUsingNode( readBackNode );
 
       sharedObjectsMap.put( name, readBack.makeClone() );
-    } finally {
-      sharedObjectsIO.unlock();
-    }
+      return null;
+    } );
     notifySubscribers();
   }
 
@@ -135,14 +152,11 @@ public abstract class BaseSharedObjectsManager<T extends SharedObjectInterface<T
    * @throws KettleException
    */
   @Override
-  public synchronized List<T> getAll() throws KettleException {
-    populateSharedObjectMap();
-    try {
-      sharedObjectsIO.lock();
+  public List<T> getAll() throws KettleException {
+    return withLock( () -> {
+      populateSharedObjectMap();
       return sharedObjectsMap.values().stream().map( SharedObjectInterface::makeClone ).collect( Collectors.toList() );
-    } finally {
-      sharedObjectsIO.unlock();
-    }
+    } );
   }
 
   /**
@@ -153,21 +167,16 @@ public abstract class BaseSharedObjectsManager<T extends SharedObjectInterface<T
    * @throws KettleException
    */
   @Override
-  public synchronized T get( String name ) throws KettleException {
-    populateSharedObjectMap();
-
-    try {
-      sharedObjectsIO.lock();
+  public T get( String name ) throws KettleException {
+    return withLock( () -> {
+      populateSharedObjectMap();
       String existingName = SharedObjectsIO.findSharedObjectIgnoreCase( name, sharedObjectsMap.keySet() );
       if ( existingName == null ) {
         return null;
       }
-      T sharedObjectInterface =
-        sharedObjectsMap.get( existingName );
-      return sharedObjectInterface == null ? sharedObjectInterface : sharedObjectInterface.makeClone();
-    } finally {
-      sharedObjectsIO.unlock();
-    }
+      T sharedObjectInterface = sharedObjectsMap.get( existingName );
+      return sharedObjectInterface == null ? null : sharedObjectInterface.makeClone();
+    } );
   }
 
   /**
@@ -177,32 +186,39 @@ public abstract class BaseSharedObjectsManager<T extends SharedObjectInterface<T
    * @throws KettleException
    */
   @Override
-  public synchronized void remove( T sharedObjectInterface ) throws KettleException {
+  public void remove( T sharedObjectInterface ) throws KettleException {
     remove( sharedObjectInterface.getName() );
   }
 
 
   @Override
-  public synchronized void remove( String sharedObjectName ) throws KettleException {
-    populateSharedObjectMap();
+  public void remove( String sharedObjectName ) throws KettleException {
+    withLock( () -> {
+      populateSharedObjectMap();
 
-    String existingName = SharedObjectsIO.findSharedObjectIgnoreCase( sharedObjectName, sharedObjectsMap.keySet() );
-    if ( existingName != null ) {
-      this.sharedObjectsIO.delete( sharedObjectType, existingName );
-      sharedObjectsMap.remove( existingName );
-    }
+      String existingName = SharedObjectsIO.findSharedObjectIgnoreCase( sharedObjectName, sharedObjectsMap.keySet() );
+      if ( existingName != null ) {
+        this.sharedObjectsIO.delete( sharedObjectType, existingName );
+        sharedObjectsMap.remove( existingName );
+      }
+      return null;
+    } );
     notifySubscribers();
   }
 
   @Override
-  public synchronized void clear() throws KettleException {
-    this.sharedObjectsIO.clear( sharedObjectType );
-    reset();
+  public void clear() throws KettleException {
+    withLock( () -> {
+      this.sharedObjectsIO.clear( sharedObjectType );
+      reset();
+      return null;
+    } );
     notifySubscribers();
   }
 
   /**
-   * resets the caches in this manager.
+   * resets the caches in this manager. Takes only this manager's monitor, and calls nothing else while holding it,
+   * so it is safe to call from change notifications.
    */
   public synchronized void reset() {
     sharedObjectsMap = new HashMap<>();
