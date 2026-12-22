@@ -57,10 +57,14 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
         int errors = trans.getErrors();
         String status = status( trans.getStatus(), trans.isStopped(), errors );
         Instant began = instant( trans.getCurrentDate() );
-        runs.add( new WorkerSnapshot.Run( entry.getId(), "trans", entry.getName(), status,
+        WorkerSnapshot.Run run = new WorkerSnapshot.Run( entry.getId(), "trans", entry.getName(), status,
           errors > 0 ? errors + ( errors == 1 ? " error" : " errors" ) : null, began,
           trans.isFinishedOrStopped() && !trans.isRunning() ? end( trans, began, trans.getLogDate() ) : null,
-          trans.getVariable( TRAY_JOB_ID_VARIABLE ), RunEnds.isStarting( entry.getId(), status ) ) );
+          trans.getVariable( TRAY_JOB_ID_VARIABLE ), RunEnds.isStarting( entry.getId(), status ) );
+        if ( run.endedAt != null ) {
+          run.usage = RunUsage.of( trans, began );
+        }
+        runs.add( run );
       }
     }
     for ( CarteObjectEntry entry : jobs.getJobObjects() ) {
@@ -69,10 +73,14 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
         int errors = job.getErrors();
         String status = status( job.getStatus(), job.isStopped(), errors );
         Instant began = instant( job.getCurrentDate() );
-        runs.add( new WorkerSnapshot.Run( entry.getId(), "job", entry.getName(), status,
+        WorkerSnapshot.Run run = new WorkerSnapshot.Run( entry.getId(), "job", entry.getName(), status,
           errors > 0 ? errors + ( errors == 1 ? " error" : " errors" ) : null, began,
           ( job.isFinished() || job.isStopped() ) && !job.isActive() ? end( job, began, job.getLogDate() ) : null,
-          job.getVariable( TRAY_JOB_ID_VARIABLE ), RunEnds.isStarting( entry.getId(), status ) ) );
+          job.getVariable( TRAY_JOB_ID_VARIABLE ), RunEnds.isStarting( entry.getId(), status ) );
+        if ( run.endedAt != null ) {
+          run.usage = RunUsage.of( job, began );
+        }
+        runs.add( run );
       }
     }
     // Read with every heartbeat, so what is kept of a run's sub-runs goes soon after Carte drops the run.

@@ -38,6 +38,9 @@ public class TrayJobEndExtensionPoint implements ExtensionPointInterface {
 
   @Override
   public void callExtensionPoint( LogChannelInterface log, Object object ) {
+    if ( object instanceof Job any && TrayCarte.running() != null ) {
+      RunUsage.noteCurrentThread( any ); // CWDI-368: Kettle calls this in the thread that ran the job
+    }
     if ( object instanceof Job job && job.getParentJob() == null && job.getParentTrans() == null ) {
       RunEnds.ended( job, Instant.now() );
       TrayRegistrationService running = TrayCarte.running();

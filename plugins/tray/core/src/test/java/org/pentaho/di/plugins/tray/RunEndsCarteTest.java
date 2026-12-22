@@ -105,7 +105,8 @@ public class RunEndsCarteTest {
     ProcessBuilder b = new ProcessBuilder( List.of( System.getProperty( "java.home" ) + "/bin/java", "-Xmx512m",
       "-DKETTLE_HOME=" + home, "-DKETTLE_PLUGIN_BASE_FOLDERS=" + home,
       "-DKETTLE_PLUGIN_CLASSES=" + TrayCarteStartupExtensionPoint.class.getName() + ","
-        + TrayTransEndExtensionPoint.class.getName() + "," + TrayJobEndExtensionPoint.class.getName(),
+        + TrayTransEndExtensionPoint.class.getName() + "," + TrayJobEndExtensionPoint.class.getName() + ","
+        + TrayStepUsageExtensionPoint.class.getName(),
       "-cp", System.getProperty( "surefire.test.class.path", System.getProperty( "java.class.path" ) ),
       CarteChild.class.getName(), config.getAbsolutePath(), "trans", resource( "/runends/fails.ktr" ), "unused",
       tmp.getRoot().getAbsolutePath() + "/unused" ) ).redirectErrorStream( true ).redirectOutput( log );
@@ -132,6 +133,10 @@ public class RunEndsCarteTest {
     assertTrue( "the run took about a second: " + took + " ms", took >= 900 && took < 5_000 );
     assertTrue( "Tray heard within a second of the end: " + Duration.between( ended, heard ).toMillis() + " ms",
       Duration.between( ended, heard ).toMillis() < 1_000 );
+    // CWDI-368: the end report carries what the run's step threads used.
+    JsonNode usage = run.path( "usage" );
+    assertTrue( run.toString(), usage.path( "cpuMs" ).isIntegralNumber() && usage.path( "cpuMs" ).asLong() >= 0 );
+    assertTrue( run.toString(), usage.path( "allocatedBytes" ).asLong() > 0 );
     assertEquals( "the heartbeat that reports it frees the slot", 0,
       tray.heartbeats().stream().filter( r -> r.body.path( "runs" ).toString().contains( "with errors" ) ).findFirst()
         .get().body.path( "metrics" ).path( "slotsInUse" ).asInt() );

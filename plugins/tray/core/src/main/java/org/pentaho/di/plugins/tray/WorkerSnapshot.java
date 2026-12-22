@@ -63,6 +63,8 @@ public class WorkerSnapshot {
     final String trayJobId;
     /** Tray sent it and it is being started: it holds its slot already (CWDI-341). */
     final boolean starting;
+    /** What the run used, measured from its threads; only on an ended run, when known (CWDI-368). */
+    RunUsage.Figures usage;
 
     public Run( String carteId, String kind, String name, String status, String error, Instant startedAt,
                 Instant endedAt, String trayJobId ) {
@@ -105,6 +107,9 @@ public class WorkerSnapshot {
       putIfSet( m, "startedAt", startedAt == null ? null : startedAt.toString() );
       putIfSet( m, "endedAt", endedAt == null ? null : endedAt.toString() );
       putIfSet( m, "trayJobId", trayJobId );
+      if ( usage != null && endedAt != null ) {
+        m.put( "usage", usage.toJson() );
+      }
       return m;
     }
   }
