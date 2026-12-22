@@ -16,6 +16,7 @@ package org.pentaho.di.www;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -222,7 +223,8 @@ public class AllocateServerSocketServlet extends BaseHttpServlet implements Cart
       response.setContentType( "text/xml" );
       response.setCharacterEncoding( Const.XML_ENCODING );
     } else {
-      response.setContentType( "text/html" );
+      // A page names its character set, as the status pages do: names can hold any letter.
+      response.setContentType( "text/html;charset=UTF-8" );
     }
 
     SocketPortAllocation port =
@@ -230,7 +232,10 @@ public class AllocateServerSocketServlet extends BaseHttpServlet implements Cart
         Const.toInt( rangeStart, 40000 ), hostname, clusteredRunId, transName, sourceSlaveName,
         sourceStepName, sourceStepCopy, targetSlaveName, targetStepName, targetStepCopy );
 
-    PrintStream out = new PrintStream( response.getOutputStream() );
+    // The XML answer is written as it always was; the page in the character set it names.
+    PrintStream out = useXML
+      ? new PrintStream( response.getOutputStream() )
+      : new PrintStream( response.getOutputStream(), false, StandardCharsets.UTF_8 );
     if ( useXML ) {
       out.print( XMLHandler.getXMLHeader( Const.XML_ENCODING ) );
       out.print( XMLHandler.addTagValue( XML_TAG_PORT, port.getPort() ) );

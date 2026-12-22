@@ -18,6 +18,7 @@ import org.owasp.encoder.Encode;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
 import java.util.List;
 
@@ -164,8 +165,9 @@ public class ListServerSocketServlet extends BaseHttpServlet implements CartePlu
     String hostname = request.getParameter( PARAM_HOSTNAME );
     boolean onlyOpen = "Y".equalsIgnoreCase( request.getParameter( PARAM_ONLY_OPEN ) );
 
-    response.setContentType( "text/html" );
-    PrintStream out = new PrintStream( response.getOutputStream() );
+    // The page names its character set, as the status pages do, and is written in it: names can hold any letter.
+    response.setContentType( "text/html;charset=UTF-8" );
+    PrintStream out = new PrintStream( response.getOutputStream(), false, StandardCharsets.UTF_8 );
 
     out.println( "<HTML>" );
     out.println( "<HEAD><TITLE>List of server sockets on server "
