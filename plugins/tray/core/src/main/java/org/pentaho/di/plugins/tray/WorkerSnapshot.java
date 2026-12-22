@@ -35,8 +35,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import org.pentaho.di.cluster.SlaveServer;
+import org.pentaho.di.core.logging.LogChannel;
 
 /**
  * Builds the registration and heartbeat payloads of the Tray API from this Carte's runtime: the JVM and OS beans,
@@ -152,11 +154,22 @@ public class WorkerSnapshot {
   /** carteId → the status Tray has acknowledged. */
   private final Map<String, String> acknowledged = new HashMap<>();
   private long nextSeq;
+  /** CWDI-364: read once, at the first registration; Kettle loads plugins only at start. */
+  private Supplier<List<Map<String, Object>>> installedPlugins = () -> InstalledPlugins.report(
+    msg -> new LogChannel( TrayRegistrationService.LOG_CHANNEL ).logBasic( "WARNING: " + msg ) );
+  private List<Map<String, Object>> plugins;
+  private boolean pluginsRead;
 
   public WorkerSnapshot( TrayConfig config, SlaveServer slaveServer, RunSource runs ) {
     this.config = config;
     this.slaveServer = slaveServer;
     this.runs = runs;
+  }
+
+  /** For tests: where the installed plugins come from. */
+  void setInstalledPlugins( Supplier<List<Map<String, Object>>> installedPlugins ) {
+    this.installedPlugins = installedPlugins;
+    this.pluginsRead = false;
   }
 
   /** POST /api/v1/workers. */
@@ -186,6 +199,14 @@ public class WorkerSnapshot {
       capabilities.add( TrayRowsServlet.CAPABILITY ); // CWDI-332: a step's rows, under the same rule
     }
     m.put( "capabilities", capabilities );
+    // CWDI-364: the installed plugins and versions; left out ("not reported") when they can't be read
+    if ( !pluginsRead ) {
+      plugins = installedPlugins.get();
+      pluginsRead = true;
+    }
+    if ( plugins != null ) {
+      m.put( "plugins", plugins );
+    }
     m.put( "startedAt", Instant.ofEpochMilli( runtime.getStartTime() ).toString() );
     return m;
   }
