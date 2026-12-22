@@ -214,7 +214,8 @@ public class KettleVFSImpl implements IKettleVFS {
           }
         }
       }
-      if ( scheme.equals( "pvfs" ) ) {
+      // CWBA-741: vfsc (Helix VFS connections) reads the run grant from the step's own variables on a worker
+      if ( scheme.equals( "pvfs" ) || scheme.equals( "vfsc" ) ) {
         configBuilder.setParameter( fsOptions, "VariableSpace", varSpace, vfsFilename );
       }
     } catch ( KettleException ex ) {
