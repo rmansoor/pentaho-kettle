@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ${COUNT} rows (a parameter, default 5) with a constant text, a date and a big number -->
+<transformation><info><name>numbers</name><trans_type>Normal</trans_type>
+<parameters><parameter><name>COUNT</name><default_value>5</default_value><description/></parameter></parameters></info>
+<order><hop><from>gen</from><to>seq</to><enabled>Y</enabled></hop></order>
+<step><name>gen</name><type>RowGenerator</type><distribute>Y</distribute><copies>1</copies><GUI><xloc>64</xloc><yloc>72</yloc><draw>Y</draw></GUI>
+<fields>
+<field><name>label</name><type>String</type><nullif>a "quoted" text</nullif><length>-1</length><precision>-1</precision><set_empty_string>N</set_empty_string></field>
+<field><name>day</name><type>Date</type><format>yyyy-MM-dd</format><nullif>2026-12-22</nullif><length>-1</length><precision>-1</precision><set_empty_string>N</set_empty_string></field>
+<field><name>amount</name><type>BigNumber</type><nullif>12345678901234567890.25</nullif><length>-1</length><precision>-1</precision><set_empty_string>N</set_empty_string></field>
+<field><name>id</name><type>Integer</type><nullif>7</nullif><length>-1</length><precision>-1</precision><set_empty_string>N</set_empty_string></field>
+<field><name>empty</name><type>String</type><nullif/><length>-1</length><precision>-1</precision><set_empty_string>N</set_empty_string></field>
+</fields><limit>${COUNT}</limit><never_ending>N</never_ending></step>
+<step><name>seq</name><type>Dummy</type><distribute>Y</distribute><copies>1</copies><GUI><xloc>176</xloc><yloc>72</yloc><draw>Y</draw></GUI></step>
+</transformation>

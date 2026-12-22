@@ -73,6 +73,10 @@ public class WorkerSnapshotTest {
     assertTrue( "https", capabilities( "https://w:8081", null ).contains( "run-details" ) );
     assertTrue( "http, allowed", capabilities( "http://w:8081", "Y" ).contains( "run-log" ) );
     assertTrue( "http, allowed", capabilities( "http://w:8081", "Y" ).contains( "run-details" ) );
+    // CWDI-332: rows are data too, so the same rule
+    assertFalse( "http", capabilities( "http://w:8081", null ).contains( "rows" ) );
+    assertTrue( "https", capabilities( "https://w:8081", null ).contains( "rows" ) );
+    assertTrue( "http, allowed", capabilities( "http://w:8081", "Y" ).contains( "rows" ) );
     assertTrue( capabilities( "http://w:8081", null ).containsAll( List.of( "signed-dispatch", "event-relay" ) ) );
   }
 

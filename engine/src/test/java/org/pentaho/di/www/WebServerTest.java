@@ -167,7 +167,7 @@ public class WebServerTest {
   /** Tray's calls carry its own signature, so they must reach the Tray plugin without a Carte login; nothing else may. */
   @Test
   public void trayPathsNeedNoCarteLoginAndEveryOtherPathDoes() throws Exception {
-    for ( String path : new String[] { "trayRun", "trayStop", "trayControl", "trayLog", "trayDetails" } ) {
+    for ( String path : new String[] { "trayRun", "trayStop", "trayControl", "trayLog", "trayDetails", "trayRows" } ) {
       assertNotEquals( path, 401, statusWithoutLogin( "/kettle/" + path + "/" ) );
     }
     assertEquals( 401, statusWithoutLogin( "/kettle/status/" ) );

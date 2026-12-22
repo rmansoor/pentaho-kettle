@@ -211,7 +211,7 @@ public class WebServer {
     // The Tray plugin's servlets check it and refuse any unsigned call; without the plugin these paths are 404.
     List<ConstraintMapping> mappings = new ArrayList<>();
     mappings.add( constraintMapping );
-    for ( String tray : new String[] { "trayRun", "trayStop", "trayControl", "trayLog", "trayDetails" } ) {
+    for ( String tray : new String[] { "trayRun", "trayStop", "trayControl", "trayLog", "trayDetails", "trayRows" } ) {
       ConstraintMapping open = new ConstraintMapping();
       open.setConstraint( Constraint.ALLOWED );
       open.setPathSpec( "/kettle/" + tray + "/*" );
