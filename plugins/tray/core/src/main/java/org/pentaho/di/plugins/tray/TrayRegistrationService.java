@@ -38,7 +38,6 @@ import org.pentaho.di.cluster.SlaveServer;
 import org.pentaho.di.core.exception.KettleException;
 import org.pentaho.di.core.logging.LogChannel;
 import org.pentaho.di.core.logging.LogChannelInterface;
-import org.pentaho.di.version.BuildVersion;
 import org.pentaho.di.www.JobMap;
 import org.pentaho.di.www.TransformationMap;
 
@@ -116,12 +115,7 @@ public class TrayRegistrationService {
       t.setDaemon( true );
       return t;
     } );
-    String version;
-    try {
-      version = BuildVersion.getInstance().getVersion();
-    } catch ( RuntimeException e ) {
-      version = "unknown";
-    }
+    String version = PdiVersion.get();
     return new TrayRegistrationService( config,
       new WorkerSnapshot( config, slaveServer, new CarteRunSource( transformations, jobs ) ),
       new TrayClient( config, version ), executor, new Backoff(), new LogChannel( LOG_CHANNEL ), TimeUnit.SECONDS,
