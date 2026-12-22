@@ -37,11 +37,10 @@ import java.util.Map;
 import java.util.Set;
 
 import org.pentaho.di.cluster.SlaveServer;
-import org.pentaho.di.version.BuildVersion;
 
 /**
  * Builds the registration and heartbeat payloads of the Tray API from this Carte's runtime: the JVM and OS beans,
- * {@link BuildVersion}, and the transformations and jobs Carte holds.
+ * {@link PdiVersion}, and the transformations and jobs Carte holds.
  * <p>
  * A heartbeat carries every run whose status changed since the last <em>acknowledged</em> heartbeat, at most
  * {@link #MAX_RUNS_PER_BEAT}; the rest go in the next beat. A run is marked reported only when Tray acknowledges the
@@ -163,7 +162,7 @@ public class WorkerSnapshot {
     m.put( "workerId", config.getWorkerId() );
     m.put( "name", slaveServer != null && slaveServer.getName() != null ? slaveServer.getName() : config.getWorkerId() );
     m.put( "advertisedUrl", config.getAdvertisedUrl() );
-    m.put( "pdiVersion", pdiVersion() );
+    m.put( "pdiVersion", PdiVersion.get() );
     m.put( "javaVersion", System.getProperty( "java.version" ) );
     m.put( "os", System.getProperty( "os.name" ) + " " + System.getProperty( "os.version" ) + " "
       + System.getProperty( "os.arch" ) );
@@ -264,14 +263,6 @@ public class WorkerSnapshot {
     return m;
   }
 
-  private static String pdiVersion() {
-    try {
-      String v = BuildVersion.getInstance().getVersion();
-      return v == null || v.isEmpty() ? "unknown" : v;
-    } catch ( RuntimeException e ) {
-      return "unknown";
-    }
-  }
 
   private static void putIfSet( Map<String, Object> m, String key, String value ) {
     if ( value != null && !value.isEmpty() ) {
