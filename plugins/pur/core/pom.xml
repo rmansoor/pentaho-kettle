@@ -134,6 +134,20 @@
       </exclusions>
     </dependency>
     <dependency>
+      <!-- Tests only: the Jackrabbit 2 test classes (TestPrincipalProvider and others) are in their own module since the
+           platform split its repository backends; older pentaho-platform-repository builds carried them. -->
+      <groupId>pentaho</groupId>
+      <artifactId>pentaho-platform-repository-jackrabbit2</artifactId>
+      <version>${platform.version}</version>
+      <scope>test</scope>
+      <exclusions>
+        <exclusion>
+          <groupId>*</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
       <groupId>pentaho</groupId>
       <artifactId>pentaho-platform-extensions</artifactId>
       <version>${platform.version}</version>
