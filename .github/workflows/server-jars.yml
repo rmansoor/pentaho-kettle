@@ -87,6 +87,14 @@ jobs:
           </settings>
           EOF
 
+      # CWDI-361: kettle-core's start-up hook that applies the Plugin Manager's staged changes. Only its own test, so
+      # the server-jars build doesn't take on the whole kettle-core suite.
+      - name: Test the staged plugin changes hook (kettle-core)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          .github/ci-mvn.sh -B -ntp -pl core test -Dtest=StagedPluginChangesTest -Dsurefire.failIfNoSpecifiedTests=false
+
       # kettle-engine's tests use pentaho:metastore:jar:tests, which the registry lacks (it has metastore's main jar).
       # Build that test jar from Pentaho's public metastore source, at a fixed commit of its 11.1.0.0-SNAPSHOT line,
       # and install only the test jar, so the engine still builds against the registry's metastore main jar.

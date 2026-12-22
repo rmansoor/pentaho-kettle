@@ -21,12 +21,14 @@ import org.pentaho.di.core.exception.KettlePluginException;
 import org.pentaho.di.core.extension.ExtensionPointPluginType;
 import org.pentaho.di.core.logging.ConsoleLoggingEventListener;
 import org.pentaho.di.core.logging.KettleLogStore;
+import org.pentaho.di.core.logging.LogChannel;
 import org.pentaho.di.core.logging.LoggingPluginInterface;
 import org.pentaho.di.core.logging.LoggingPluginType;
 import org.pentaho.di.core.logging.Slf4jLoggingEventListener;
 import org.pentaho.di.core.plugins.DatabasePluginType;
 import org.pentaho.di.core.plugins.PluginInterface;
 import org.pentaho.di.core.plugins.PluginRegistry;
+import org.pentaho.di.core.plugins.StagedPluginChanges;
 import org.pentaho.di.core.plugins.PluginTypeInterface;
 import org.pentaho.di.core.row.value.ValueMetaPluginType;
 import org.pentaho.di.core.service.ServiceProviderPluginType;
@@ -103,6 +105,10 @@ public class KettleClientEnvironment {
       KettleLogStore.getAppender().addLoggingEventListener( new ConsoleLoggingEventListener() );
     }
     KettleLogStore.getAppender().addLoggingEventListener( new Slf4jLoggingEventListener() );
+
+    // Apply plugin changes staged by the Plugin Manager before the plugin folders are scanned (CWDI-361)
+    //
+    StagedPluginChanges.apply( LogChannel.GENERAL );
 
     // Load plugins
     //
