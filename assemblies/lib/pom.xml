@@ -60,6 +60,18 @@
   </properties>
 
   <dependencies>
+    <!-- Plugin Manager: KettleClientEnvironment applies staged plugin changes through helix-plugin-core (CWDI-361);
+         pdi-plugins runs helix-plugins-cli (CWDI-360). Both use the Jackson already in lib/. -->
+    <dependency>
+      <groupId>org.pentaho.helix</groupId>
+      <artifactId>helix-plugin-core</artifactId>
+      <version>${helix-plugin-core.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.pentaho.helix</groupId>
+      <artifactId>helix-plugins-cli</artifactId>
+      <version>${helix-plugin-core.version}</version>
+    </dependency>
     <!-- kettle -->
     <dependency>
       <groupId>org.pentaho</groupId>

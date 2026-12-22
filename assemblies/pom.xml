@@ -29,6 +29,9 @@
 
   <properties>
     <assembly.dir>${project.build.directory}/assembly</assembly.dir>
+    <!-- Plugin Manager (CWDI-360/361): org.pentaho.helix, from rmansoor/helix-plugin-core's packages. A SNAPSHOT
+         until helix-plugin-core has a release. -->
+    <helix-plugin-core.version>0.1.0-SNAPSHOT</helix-plugin-core.version>
   </properties>
 
   <modules>
