@@ -126,7 +126,10 @@ public class CloudStorageComposite implements VFSDetailsComposite {
     wContainer.addListener( SWT.Modify, e -> details.setContainer( wContainer.getText().trim() ) );
     wPrefix.addListener( SWT.Modify, e -> details.setPrefix( wPrefix.getText().trim() ) );
     wAuth.addListener( SWT.Selection, e -> {
-      details.setAuthMethod( wAuth.getText() );
+      VfsProvider p = provider();
+      if ( p != null && wAuth.getSelectionIndex() >= 0 ) {
+        details.setAuthMethod( p.authMethods().get( wAuth.getSelectionIndex() ) );
+      }
       rebuildFields();
     } );
 
@@ -134,12 +137,25 @@ public class CloudStorageComposite implements VFSDetailsComposite {
     return this;
   }
 
+  /** What the sign-in methods are called in the dialog; a method not named here shows its id. */
+  static final Map<String, String> AUTH_LABELS = Map.of(
+    "keys", "Access key and secret key",
+    "iam", "Default credentials (IAM role or environment)",
+    "sharedKey", "Account key",
+    "sas", "SAS token",
+    "servicePrincipal", "Service principal (Microsoft Entra ID)",
+    "serviceAccount", "Service account key" );
+
+  static String authLabel( String method ) {
+    return AUTH_LABELS.getOrDefault( method, method );
+  }
+
   private void rebuild() {
     VfsProvider p = provider();
     wAuth.removeAll();
     if ( p != null ) {
       for ( String m : p.authMethods() ) {
-        wAuth.add( m );
+        wAuth.add( authLabel( m ) );
       }
       String method = details.getAuthMethod();
       int i = method == null ? 0 : Math.max( 0, p.authMethods().indexOf( method ) );
