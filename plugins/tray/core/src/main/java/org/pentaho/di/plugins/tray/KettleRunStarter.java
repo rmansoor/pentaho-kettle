@@ -34,6 +34,7 @@ import org.pentaho.di.core.logging.SimpleLoggingObject;
 import org.pentaho.di.core.parameters.UnknownParamException;
 import org.pentaho.di.core.util.Utils;
 import org.pentaho.di.job.Job;
+import org.pentaho.di.job.JobAdapter;
 import org.pentaho.di.job.JobConfiguration;
 import org.pentaho.di.job.JobExecutionConfiguration;
 import org.pentaho.di.job.JobMeta;
@@ -42,6 +43,7 @@ import org.pentaho.di.repository.Repository;
 import org.pentaho.di.repository.RepositoryDirectory;
 import org.pentaho.di.repository.RepositoryDirectoryInterface;
 import org.pentaho.di.trans.Trans;
+import org.pentaho.di.trans.TransAdapter;
 import org.pentaho.di.trans.TransConfiguration;
 import org.pentaho.di.trans.TransExecutionConfiguration;
 import org.pentaho.di.trans.TransMeta;
@@ -70,6 +72,7 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
   private final JobMap jobs;
   private final SocketRepository sockets;
   private final PusherFactory pusherFactory;
+  private final PackageSource packages;
 
   public KettleRunStarter( TransformationMap transformations, JobMap jobs, SocketRepository sockets ) {
     this( transformations, jobs, sockets, livePusherFactory() );
@@ -77,6 +80,12 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
 
   KettleRunStarter( TransformationMap transformations, JobMap jobs, SocketRepository sockets,
                     PusherFactory pusherFactory ) {
+    this( transformations, jobs, sockets, pusherFactory, livePackages() );
+  }
+
+  KettleRunStarter( TransformationMap transformations, JobMap jobs, SocketRepository sockets,
+                    PusherFactory pusherFactory, PackageSource packages ) {
+    this.packages = packages;
     this.transformations = transformations;
     this.jobs = jobs;
     this.sockets = sockets;
@@ -100,22 +109,72 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
   }
 
   @Override
-  public TrayRunServlet.Started start( TrayRunRequest r ) throws TrayRunServlet.NotFoundException, KettleException {
+  public TrayRunServlet.Started start( TrayRunRequest r ) throws TrayRunServlet.NotFoundException, KettleException,
+    ServerRunClaim.Unreachable, ServerRunPackage.Refused {
+    if ( r.isServerRun() ) {
+      return startServerRun( r );
+    }
     Repository repository = r.repository ? repository( r ) : null;
-    LogLevel logLevel = r.logLevel == null ? LogLevel.BASIC : LogLevel.getLogLevelForCode( r.logLevel );
+    return start( r, new Work( repository, r.parameters, r.variables, r.logLevel, null ) );
+  }
+
+  /** What runs, apart from Tray's request: for a server run it all comes from the package. */
+  private record Work( Repository repository, Map<String, String> parameters, Map<String, String> variables,
+                       String logLevel, ServerRun server ) {
+  }
+
+  /** Where a server run's package comes from; replaced in tests. */
+  interface PackageSource {
+    ServerRunPackage fetch( TrayRunRequest r ) throws ServerRunClaim.Unreachable, ServerRunPackage.Refused;
+  }
+
+  static PackageSource livePackages() {
+    return r -> {
+      TrayRegistrationService running = TrayCarte.running();
+      WorkerRunKeys keys = running == null ? null : running.runKeys();
+      if ( keys == null ) {
+        throw new ServerRunPackage.Refused( "this worker has no keys for runs of the Pentaho Server; see its log" );
+      }
+      return new ServerRunClaim().fetch( r, running.config().getWorkerId(), keys, running.config().getPentahoServers() );
+    };
+  }
+
+  private TrayRunServlet.Started startServerRun( TrayRunRequest r ) throws TrayRunServlet.NotFoundException,
+    KettleException, ServerRunClaim.Unreachable, ServerRunPackage.Refused {
+    ServerRunPackage p = packages.fetch( r );
+    ServerRun run = ServerRun.prepare( p, ServerRunFiles.inKettleHome( p.workerId() ), new LogChannel( "TrayServerRun" ) );
+    boolean started = false;
+    try {
+      TrayRunServlet.Started answer = start( r, new Work( run.repository, p.parametersOrNone(), p.variablesOrNone(),
+        p.logLevel(), run ) );
+      started = true;
+      return answer;
+    } finally {
+      if ( !started ) {
+        run.ended();
+      }
+    }
+  }
+
+  private TrayRunServlet.Started start( TrayRunRequest r, Work work ) throws TrayRunServlet.NotFoundException,
+    KettleException {
+    LogLevel logLevel = work.logLevel == null ? LogLevel.BASIC : LogLevel.getLogLevelForCode( work.logLevel );
     String carteId = UUID.randomUUID().toString();
     SimpleLoggingObject logObject = new SimpleLoggingObject( TrayRunServlet.CONTEXT_PATH, LoggingObjectType.CARTE, null );
     logObject.setContainerObjectId( carteId );
     logObject.setLogLevel( logLevel );
     return r.kind == TrayRunRequest.Kind.TRANS
-      ? startTrans( r, repository, logLevel, carteId, logObject )
-      : startJob( r, repository, logLevel, carteId, logObject );
+      ? startTrans( r, work, logLevel, carteId, logObject )
+      : startJob( r, work, logLevel, carteId, logObject );
   }
 
-  private TrayRunServlet.Started startTrans( TrayRunRequest r, Repository repository, LogLevel logLevel, String carteId,
+  private TrayRunServlet.Started startTrans( TrayRunRequest r, Work work, LogLevel logLevel, String carteId,
                                              SimpleLoggingObject logObject )
     throws TrayRunServlet.NotFoundException, KettleException {
-    TransMeta meta = loadTrans( r, repository );
+    Repository repository = work.repository;
+    TransMeta meta = work.server != null
+      ? withValues( (TransMeta) ServerRunRepository.main( repository ), work.parameters, work.variables )
+      : loadTrans( r, repository, work.parameters, work.variables );
     meta.setVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE, r.trayJobId );
 
     TransExecutionConfiguration config = new TransExecutionConfiguration();
@@ -123,6 +182,14 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     Trans trans = new Trans( meta, logObject );
     trans.setRepository( repository );
     trans.setSocketRepository( sockets );
+    if ( work.server != null ) {
+      trans.addTransListener( new TransAdapter() {
+        @Override
+        public void transFinished( Trans t ) {
+          work.server.ended();
+        }
+      } );
+    }
     // Holds its slot from the moment it is in Carte's list (CWDI-341), while the steps are prepared.
     RunEnds.starting( carteId );
     try {
@@ -134,6 +201,9 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
       RunEventAttacher.Detach events = pusher == null ? null : RunEventAttacher.attach( trans, pusher );
       try {
         trans.startThreads();
+        if ( work.server != null ) {
+          work.server.started( trans::stopAll );
+        }
       } catch ( KettleException | RuntimeException e ) {
         if ( events != null ) {
           events.detach();
@@ -146,11 +216,14 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     return new TrayRunServlet.Started( carteId, meta.getName() );
   }
 
-  private TrayRunServlet.Started startJob( TrayRunRequest r, Repository repository, LogLevel logLevel, String carteId,
+  private TrayRunServlet.Started startJob( TrayRunRequest r, Work work, LogLevel logLevel, String carteId,
                                            SimpleLoggingObject logObject )
     throws TrayRunServlet.NotFoundException, KettleException {
+    Repository repository = work.repository;
     JobMeta meta;
-    if ( repository == null ) {
+    if ( work.server != null ) {
+      meta = (JobMeta) ServerRunRepository.main( repository );
+    } else if ( repository == null ) {
       meta = new JobMeta( existing( r.path ), null );
     } else {
       RepositoryDirectoryInterface dir = directory( repository, r.path );
@@ -161,7 +234,7 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
       meta = repository.loadJob( id, null );
     }
     String[] declared = meta.listParameters();
-    for ( Map.Entry<String, String> p : r.parameters.entrySet() ) {
+    for ( Map.Entry<String, String> p : work.parameters.entrySet() ) {
       if ( contains( declared, p.getKey() ) ) {
         try {
           meta.setParameterValue( p.getKey(), p.getValue() );
@@ -182,11 +255,22 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     for ( String v : meta.listVariables() ) {
       job.setVariable( v, meta.getVariable( v ) );
     }
-    r.variables.forEach( job::setVariable );
+    if ( work.server != null ) {
+      ServerRunRepository.fill( repository, job ); // before the parameters, which win
+    }
+    work.variables.forEach( job::setVariable );
     job.setVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE, r.trayJobId );
     job.copyParametersFrom( meta );
     job.activateParameters();
     job.setSocketRepository( sockets );
+    if ( work.server != null ) {
+      job.addJobListener( new JobAdapter() {
+        @Override
+        public void jobFinished( Job j ) {
+          work.server.ended();
+        }
+      } );
+    }
     // Holds its slot from the moment it is in Carte's list (CWDI-341) until its thread runs it.
     RunEnds.starting( carteId );
     boolean began = false;
@@ -199,6 +283,9 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
       try {
         job.start();
         began = true;
+        if ( work.server != null ) {
+          work.server.started( job::stopAll );
+        }
       } catch ( RuntimeException e ) {
         if ( events != null ) {
           events.detach();
@@ -218,6 +305,12 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
    */
   static TransMeta loadTrans( TrayRunRequest r, Repository repository )
     throws TrayRunServlet.NotFoundException, KettleException {
+    return loadTrans( r, repository, r.parameters, r.variables );
+  }
+
+  private static TransMeta loadTrans( TrayRunRequest r, Repository repository, Map<String, String> parameters,
+                                      Map<String, String> variables )
+    throws TrayRunServlet.NotFoundException, KettleException {
     TransMeta meta;
     if ( repository == null ) {
       meta = new TransMeta( existing( r.path ) );
@@ -229,10 +322,15 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
       }
       meta = repository.loadTransformation( id, null );
     }
+    return withValues( meta, parameters, variables );
+  }
+
+  /** Sets a transformation's parameters and variables. */
+  private static TransMeta withValues( TransMeta meta, Map<String, String> parameters, Map<String, String> variables ) {
     // Same as executeTrans: declared parameters get their values, everything else is a variable. The Trans
     // constructor copies both from the meta and activates the parameters.
     String[] declared = meta.listParameters();
-    for ( Map.Entry<String, String> p : r.parameters.entrySet() ) {
+    for ( Map.Entry<String, String> p : parameters.entrySet() ) {
       if ( contains( declared, p.getKey() ) ) {
         try {
           meta.setParameterValue( p.getKey(), p.getValue() );
@@ -243,7 +341,7 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
         meta.setVariable( p.getKey(), p.getValue() );
       }
     }
-    r.variables.forEach( meta::setVariable );
+    variables.forEach( meta::setVariable );
     return meta;
   }
 

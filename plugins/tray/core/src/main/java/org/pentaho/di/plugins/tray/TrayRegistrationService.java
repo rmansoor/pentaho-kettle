@@ -22,6 +22,8 @@
 
 package org.pentaho.di.plugins.tray;
 
+import java.nio.file.Path;
+import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executors;
@@ -116,10 +118,46 @@ public class TrayRegistrationService {
       return t;
     } );
     String version = PdiVersion.get();
-    return new TrayRegistrationService( config,
-      new WorkerSnapshot( config, slaveServer, new CarteRunSource( transformations, jobs ) ),
-      new TrayClient( config, version ), executor, new Backoff(), new LogChannel( LOG_CHANNEL ), TimeUnit.SECONDS,
+    LogChannelInterface log = new LogChannel( LOG_CHANNEL );
+    WorkerSnapshot snapshot = new WorkerSnapshot( config, slaveServer, new CarteRunSource( transformations, jobs ) );
+    ServerRunFiles.clear( ServerRunFiles.inKettleHome( config.getWorkerId() ), log );
+    offerRunKeys( config, snapshot, WorkerRunKeys.fileInKettleHome( config.getWorkerId() ), log );
+    return new TrayRegistrationService( config, snapshot,
+      new TrayClient( config, version ), executor, new Backoff(), log, TimeUnit.SECONDS,
       TrayWorkerSecretStore.inKettleHome() );
+  }
+
+  /**
+   * A worker for runs of the Pentaho Server sends Tray its public keys and logs their fingerprint, for an administrator
+   * to compare. Without keys it still registers: it shows up in Tray, and gets no runs.
+   */
+  static void offerRunKeys( TrayConfig config, WorkerSnapshot snapshot, Path file, LogChannelInterface log ) {
+    if ( !config.isServerRunsOnly() ) {
+      return;
+    }
+    try {
+      RunMasks.install();
+      WorkerRunKeys keys = WorkerRunKeys.loadOrCreate( file );
+      snapshot.setRunKeys( keys );
+      log.logBasic( "This worker takes runs of the Pentaho Server only, from " + config.getPentahoServers()
+        + ". Fingerprint of its keys, to compare in Tray before approving it: " + keys.fingerprint() );
+    } catch ( LinkageError e ) {
+      log.logError( "This worker can't take runs of the Pentaho Server: its Kettle can't hide passwords in logs. Use the "
+        + "Kettle that belongs to the server" );
+    } catch ( IOException e ) {
+      log.logError( "This worker can't take runs of the Pentaho Server: its keys in " + file + " can't be used: "
+        + e.getMessage() + ". Without that file it makes new keys, and an administrator must approve them in Tray" );
+    }
+  }
+
+  /** This worker's keys for runs of the Pentaho Server, or null. */
+  WorkerRunKeys runKeys() {
+    return snapshot.runKeys();
+  }
+
+  /** Whether this worker refuses every job that isn't a run of the Pentaho Server. */
+  boolean isServerRunsOnly() {
+    return config.isServerRunsOnly();
   }
 
   /**

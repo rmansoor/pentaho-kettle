@@ -29,6 +29,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.NoSuchElementException;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -53,6 +54,7 @@ public class LoggingBuffer {
   private KettleLogLayout layout;
 
   private List<KettleLoggingEventListener> eventListeners;
+  private volatile UnaryOperator<KettleLoggingEvent> filter;
 
   private LoggingRegistry loggingRegistry = LoggingRegistry.getInstance();
 
@@ -344,9 +346,27 @@ public class LoggingBuffer {
     buffer.values().stream().filter( v -> v.getEvent().timeStamp < minTimeBoundary ).forEach( v -> buffer.remove( v.getNr() ) );
   }
 
-  public void addLogggingEvent( KettleLoggingEvent loggingEvent ) {
+  public void addLogggingEvent( KettleLoggingEvent event ) {
+    UnaryOperator<KettleLoggingEvent> change = filter;
+    KettleLoggingEvent loggingEvent = change == null ? event : change.apply( event );
     doAppend( loggingEvent );
-    eventListeners.forEach( event -> event.eventAdded( loggingEvent ) );
+    eventListeners.forEach( listener -> listener.eventAdded( loggingEvent ) );
+  }
+
+  /**
+   * Sets what every log event goes through before it is stored or given to any listener, for example to hide passwords.
+   *
+   * @param filter returns the event to log; null for none
+   */
+  public void setFilter( UnaryOperator<KettleLoggingEvent> filter ) {
+    this.filter = filter;
+  }
+
+  /**
+   * @return what log events go through now, or null. There is one filter: whoever sets another one replaces it.
+   */
+  public UnaryOperator<KettleLoggingEvent> getFilter() {
+    return filter;
   }
 
   public void addLoggingEventListener( KettleLoggingEventListener listener ) {

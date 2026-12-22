@@ -1,0 +1,25 @@
+{
+  "version" : 1,
+  "runId" : "8f6d2c1e-5b7a-4e3d-9c2f-1a0b3c4d5e6f",
+  "attempt" : 1,
+  "workerId" : "worker-1",
+  "token" : "run-token-for-tests-only",
+  "tokenEnds" : 1797588600,
+  "server" : "https://pentaho.example.com/pentaho",
+  "kind" : "transformation",
+  "name" : "load",
+  "main" : "/home/suzy/load.ktr",
+  "pipelines" : {
+    "/home/suzy/load.ktr" : "<transformation><info><name>load</name></info></transformation>"
+  },
+  "connections" : [ "<connection><name>Warehouse</name><server>db.example.com</server><type>POSTGRESQL</type><access>Native</access><database>sales</database><port>5432</port><username>etl</username><password>password-for-tests-only</password></connection>" ],
+  "parameters" : {
+    "DAY" : "2026-12-17"
+  },
+  "variables" : { },
+  "logLevel" : "Basic",
+  "limits" : {
+    "runSeconds" : 3600
+  },
+  "mask" : [ "password-for-tests-only", "run-token-for-tests-only" ]
+}

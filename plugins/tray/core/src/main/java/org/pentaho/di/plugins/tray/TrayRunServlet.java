@@ -26,6 +26,7 @@ package org.pentaho.di.plugins.tray;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -60,7 +61,8 @@ public class TrayRunServlet extends BaseHttpServlet implements CartePluginInterf
 
   /** Starts the run; separate so the servlet can be tested without Kettle running anything. */
   public interface RunStarter {
-    Started start( TrayRunRequest request ) throws NotFoundException, KettleException;
+    Started start( TrayRunRequest request ) throws NotFoundException, KettleException, ServerRunClaim.Unreachable,
+      ServerRunPackage.Refused;
   }
 
   public static final class Started {
@@ -85,15 +87,26 @@ public class TrayRunServlet extends BaseHttpServlet implements CartePluginInterf
   private final transient TraySignature signatures;
   private final transient Supplier<String> secret;
   private final transient LongSupplier clock;
+  private final transient BooleanSupplier serverRunsOnly;
 
   public TrayRunServlet() {
     this.starter = () -> new KettleRunStarter( getTransformationMap(), getJobMap(), getSocketRepository() );
     this.signatures = TrayCallGuard.SIGNATURES;
     this.secret = TrayCallGuard.RUNNING_SECRET;
     this.clock = TrayCallGuard.SYSTEM_CLOCK;
+    this.serverRunsOnly = () -> {
+      TrayRegistrationService running = TrayCarte.running();
+      return running != null && running.isServerRunsOnly();
+    };
   }
 
   TrayRunServlet( RunStarter starter, TraySignature signatures, Supplier<String> secret, LongSupplier clock ) {
+    this( starter, signatures, secret, clock, () -> false );
+  }
+
+  TrayRunServlet( RunStarter starter, TraySignature signatures, Supplier<String> secret, LongSupplier clock,
+                  BooleanSupplier serverRunsOnly ) {
+    this.serverRunsOnly = serverRunsOnly;
     this.starter = () -> starter;
     this.signatures = signatures;
     this.secret = secret;
@@ -120,6 +133,17 @@ public class TrayRunServlet extends BaseHttpServlet implements CartePluginInterf
       reply( response, HttpServletResponse.SC_BAD_REQUEST, error( "invalid_request", e.getMessage() ) );
       return;
     }
+    if ( run.isServerRun() && !serverRunsOnly.getAsBoolean() ) {
+      reply( response, HttpServletResponse.SC_CONFLICT,
+        error( "server_runs_off", "this worker isn't set up for runs of the Pentaho Server (server_runs_only)" ) );
+      return;
+    }
+    if ( !run.isServerRun() && serverRunsOnly.getAsBoolean() ) {
+      // Checked here, not only in Tray: whoever can send this worker a job can't make it run a file.
+      reply( response, HttpServletResponse.SC_CONFLICT,
+        error( "server_runs_only", "this worker takes runs of the Pentaho Server only" ) );
+      return;
+    }
     if ( !RunGate.enter() ) {
       // Tray gives the job to another worker, or to this one once it is back, and the try doesn't count.
       reply( response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
@@ -136,10 +160,17 @@ public class TrayRunServlet extends BaseHttpServlet implements CartePluginInterf
       reply( response, HttpServletResponse.SC_OK, ok );
     } catch ( NotFoundException e ) {
       reply( response, HttpServletResponse.SC_NOT_FOUND, error( "not_found", e.getMessage() ) );
+    } catch ( ServerRunClaim.Unreachable e ) {
+      // Tray tries again later, here too: nothing is wrong with the run or this worker.
+      logError( "Tray job " + run.trayJobId + ": " + e.getMessage() );
+      reply( response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, error( "server_unreachable", e.getMessage() ) );
+    } catch ( ServerRunPackage.Refused e ) {
+      logError( "Tray job " + run.trayJobId + ": " + e.getMessage() );
+      reply( response, HttpServletResponse.SC_CONFLICT, error( "package_refused", e.getMessage() ) );
     } catch ( KettleException | RuntimeException e ) {
       logError( "Tray job " + run.trayJobId + " could not start", e );
       reply( response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
-        error( "start_failed", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage().trim() ) );
+        error( "start_failed", e.getMessage() == null ? e.getClass().getSimpleName() : RunMasks.mask( e.getMessage().trim() ) ) );
     } finally {
       RunGate.leave();
     }

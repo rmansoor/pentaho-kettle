@@ -1,0 +1,6 @@
+This plugin includes third-party software:
+
+Nimbus JOSE + JWT 9.37.4 (lib/nimbus-jose-jwt-9.37.4.jar)
+  Connect2id Ltd., https://connect2id.com/products/nimbus-jose-jwt
+  Apache License, Version 2.0; see licenses/Apache-2.0.txt
+  The jar contains a renamed copy of Gson, Google Inc., under the same licence.

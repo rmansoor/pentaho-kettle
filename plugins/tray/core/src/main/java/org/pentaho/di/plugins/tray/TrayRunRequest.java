@@ -38,6 +38,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 public final class TrayRunRequest {
 
   static final Pattern NAME = Pattern.compile( "^[A-Za-z_][A-Za-z0-9_.-]{0,127}$" );
+  private static final Pattern RUN_ID =
+    Pattern.compile( "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" );
   static final int MAX_NAMED_VALUES = 100;
   static final int MAX_VALUE = 4096;
   static final int MAX_PATH = 1024;
@@ -52,9 +54,17 @@ public final class TrayRunRequest {
   final Map<String, String> parameters;
   final Map<String, String> variables;
   final String logLevel;
+  /** A run of the Pentaho Server: everything else about it comes from there. Null for other jobs. */
+  final String runId;
+  final int attempt;
+  final String serverUrl;
 
   private TrayRunRequest( String trayJobId, Kind kind, boolean repository, String path, String repositoryName,
-                          Map<String, String> parameters, Map<String, String> variables, String logLevel ) {
+                          Map<String, String> parameters, Map<String, String> variables, String logLevel,
+                          String runId, int attempt, String serverUrl ) {
+    this.runId = runId;
+    this.attempt = attempt;
+    this.serverUrl = serverUrl;
     this.trayJobId = trayJobId;
     this.kind = kind;
     this.repository = repository;
@@ -65,9 +75,33 @@ public final class TrayRunRequest {
     this.logLevel = logLevel;
   }
 
+  boolean isServerRun() {
+    return runId != null;
+  }
+
+  private static TrayRunRequest serverRun( JsonNode body, String trayJobId, Kind kind ) {
+    for ( String field : new String[] { "parameters", "variables", "logLevel" } ) {
+      if ( body.has( field ) ) {
+        throw new IllegalArgumentException( field + " of a server run come from the server" );
+      }
+    }
+    String runId = text( body, "runId", true );
+    if ( !RUN_ID.matcher( runId ).matches() ) {
+      throw new IllegalArgumentException( "runId must be a UUID in lower case" );
+    }
+    JsonNode attempt = body.get( "attempt" );
+    if ( attempt == null || !attempt.isIntegralNumber() || !attempt.canConvertToInt() || attempt.asInt() < 1 ) {
+      throw new IllegalArgumentException( "attempt must be a number from 1" );
+    }
+    return new TrayRunRequest( trayJobId.toLowerCase(), kind, false, null, null, Collections.emptyMap(),
+      Collections.emptyMap(), null, runId, attempt.asInt(), text( body, "serverUrl", true ) );
+  }
+
   /**
    * <pre>{"trayJobId": uuid, "kind": "job"|"trans", "source": {"type": "file"|"repository", "path": ..., "repository": ...},
    *  "parameters": {..}, "variables": {..}, "logLevel": "Basic"}</pre>
+   * or, for a run of the Pentaho Server,
+   * <pre>{"trayJobId": uuid, "kind": "job"|"trans", "source": {"type": "server"}, "runId": uuid, "attempt": 1, "serverUrl": ...}</pre>
    *
    * @throws IllegalArgumentException with a message fit to return to Tray
    */
@@ -97,8 +131,11 @@ public final class TrayRunRequest {
       throw new IllegalArgumentException( "source is required" );
     }
     String type = text( source, "type", true );
+    if ( "server".equals( type ) ) {
+      return serverRun( body, trayJobId, kind );
+    }
     if ( !"file".equals( type ) && !"repository".equals( type ) ) {
-      throw new IllegalArgumentException( "source.type must be file or repository" );
+      throw new IllegalArgumentException( "source.type must be file, repository or server" );
     }
     String path = text( source, "path", true );
     if ( path.length() > MAX_PATH ) {
@@ -106,7 +143,7 @@ public final class TrayRunRequest {
     }
     String repositoryName = text( source, "repository", false );
     return new TrayRunRequest( trayJobId.toLowerCase(), kind, "repository".equals( type ), path, repositoryName,
-      namedValues( body, "parameters" ), namedValues( body, "variables" ), text( body, "logLevel", false ) );
+      namedValues( body, "parameters" ), namedValues( body, "variables" ), text( body, "logLevel", false ), null, 0, null );
   }
 
   private static String text( JsonNode node, String field, boolean required ) {
