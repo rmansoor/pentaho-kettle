@@ -62,13 +62,17 @@ public final class TrayConfig {
   public static final String ENV_LOG_ALLOW_HTTP = "TRAY_LOG_ALLOW_HTTP";
   public static final String ENV_SHUTDOWN_WAIT_SECONDS = "TRAY_SHUTDOWN_WAIT_SECONDS";
 
+  public static final String ENV_SERVER_RUNS_ONLY = "TRAY_SERVER_RUNS_ONLY";
+  public static final String ENV_PENTAHO_SERVERS = "TRAY_PENTAHO_SERVERS";
+
   public static final int DEFAULT_HEARTBEAT_SECONDS = 15;
 
   /** Same rule as the Tray API's workerId. */
   static final Pattern WORKER_ID = Pattern.compile( "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" );
 
   private static final TrayConfig DISABLED =
-    new TrayConfig( false, null, null, null, null, null, 0, Collections.emptyMap(), DEFAULT_HEARTBEAT_SECONDS, false, false, 0 );
+    new TrayConfig( false, null, null, null, null, null, 0, Collections.emptyMap(), DEFAULT_HEARTBEAT_SECONDS, false, false, 0,
+      false, List.of() );
 
   private final boolean enabled;
   private final String url;
@@ -82,10 +86,13 @@ public final class TrayConfig {
   private final boolean failOnError;
   private final boolean logAllowHttp;
   private final int shutdownWaitSeconds;
+  private final boolean serverRunsOnly;
+  private final List<String> pentahoServers;
 
   private TrayConfig( boolean enabled, String url, String token, String advertisedUrl, String workerId,
                       String workerSecret, int slots, Map<String, String> labels, int heartbeatSeconds,
-                      boolean failOnError, boolean logAllowHttp, int shutdownWaitSeconds ) {
+                      boolean failOnError, boolean logAllowHttp, int shutdownWaitSeconds,
+                      boolean serverRunsOnly, List<String> pentahoServers ) {
     this.enabled = enabled;
     this.url = url;
     this.token = token;
@@ -98,6 +105,8 @@ public final class TrayConfig {
     this.failOnError = failOnError;
     this.logAllowHttp = logAllowHttp;
     this.shutdownWaitSeconds = shutdownWaitSeconds;
+    this.serverRunsOnly = serverRunsOnly;
+    this.pentahoServers = pentahoServers;
   }
 
   /** The config of a Carte that doesn't register with Tray. */
@@ -191,6 +200,22 @@ public final class TrayConfig {
     String waitValue = pick( vars.get( ENV_SHUTDOWN_WAIT_SECONDS ), file.getShutdownWaitSeconds() );
     int shutdownWaitSeconds = "0".equals( waitValue ) ? 0 : parsePositiveInt( waitValue, "shutdown_wait_seconds", 0, problems );
 
+    String onlyValue = pick( vars.get( ENV_SERVER_RUNS_ONLY ), file.getServerRunsOnly() );
+    boolean serverRunsOnly = onlyValue != null && parseBoolean( onlyValue, "server_runs_only", problems );
+    List<String> pentahoServers =
+      parseServers( pick( vars.get( ENV_PENTAHO_SERVERS ), file.getPentahoServers() ), problems );
+    if ( serverRunsOnly ) {
+      if ( pentahoServers.isEmpty() ) {
+        problems.add( "server_runs_only is Y but pentaho_servers names no server" );
+      }
+      if ( url != null && !isPrivate( url ) ) {
+        problems.add( "server_runs_only needs an https url for Tray, or one on this machine" );
+      }
+      if ( advertisedUrl != null && !isPrivate( advertisedUrl ) ) {
+        problems.add( "server_runs_only needs an https advertised_url, or one on this machine" );
+      }
+    }
+
     if ( !problems.isEmpty() ) {
       throw new KettleException( "Invalid Tray configuration: " + String.join( "; ", problems ) );
     }
@@ -200,7 +225,7 @@ public final class TrayConfig {
       workerId = workerIds.getOrCreate();
     }
     return new TrayConfig( true, url, token, advertisedUrl, workerId, workerSecret, slots, labels, heartbeatSeconds,
-      failOnError, logAllowHttp, shutdownWaitSeconds );
+      failOnError, logAllowHttp, shutdownWaitSeconds, serverRunsOnly, pentahoServers );
   }
 
   /** Resolves against this process's environment and the worker id file in {@code $KETTLE_HOME/.kettle}. */
@@ -276,6 +301,45 @@ public final class TrayConfig {
       }
     } catch ( URISyntaxException e ) {
       problems.add( name + " is not a valid URL: '" + value + "'" );
+    }
+  }
+
+  /** {@code https://one/pentaho,https://two/pentaho}: the servers this worker fetches runs from, and no other. */
+  static List<String> parseServers( String value, List<String> problems ) {
+    List<String> servers = new ArrayList<>();
+    for ( String part : value == null ? new String[0] : value.split( "," ) ) {
+      String server = part.trim();
+      if ( server.isEmpty() ) {
+        continue;
+      }
+      int before = problems.size();
+      checkHttpUrl( server, "pentaho_servers", problems );
+      if ( problems.size() > before ) {
+        continue;
+      }
+      URI uri = URI.create( server );
+      if ( uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null ) {
+        problems.add( "pentaho_servers must look like https://host:port/pentaho, without a login, ? or #" );
+      } else if ( !isPrivate( server ) ) {
+        problems.add( "pentaho_servers must be https, or on this machine, not '" + server + "'" );
+      } else {
+        servers.add( server.replaceAll( "/+$", "" ) );
+      }
+    }
+    return Collections.unmodifiableList( servers );
+  }
+
+  /** https, or a loopback address. Of names only localhost counts; nothing is looked up. */
+  static boolean isPrivate( String url ) {
+    try {
+      URI uri = new URI( url );
+      if ( "https".equalsIgnoreCase( uri.getScheme() ) ) {
+        return true;
+      }
+      String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase( Locale.ROOT );
+      return host.equals( "localhost" ) || host.equals( "[::1]" ) || host.matches( "127(\\.\\d{1,3}){3}" );
+    } catch ( URISyntaxException e ) {
+      return false;
     }
   }
 
@@ -362,6 +426,16 @@ public final class TrayConfig {
     return shutdownWaitSeconds;
   }
 
+  /** True: this worker takes only runs of the Pentaho Server, and refuses a job from a file or a repository. */
+  public boolean isServerRunsOnly() {
+    return serverRunsOnly;
+  }
+
+  /** The servers this worker fetches runs from, without a trailing slash. Read-only. */
+  public List<String> getPentahoServers() {
+    return pentahoServers;
+  }
+
   /** Whether Tray can fetch run logs at the advertised address: it's https, or http is allowed. */
   public boolean isRunLogServed() {
     return enabled && ( logAllowHttp || advertisedUrl.toLowerCase( Locale.ROOT ).startsWith( "https://" ) );
@@ -375,7 +449,7 @@ public final class TrayConfig {
     return "TrayConfig[url=" + url + ", workerId=" + workerId + ", advertisedUrl=" + advertisedUrl + ", slots="
       + slots + ", labels=" + labels + ", heartbeatSeconds=" + heartbeatSeconds + ", failOnError=" + failOnError
       + ", logAllowHttp=" + logAllowHttp + ", shutdownWaitSeconds=" + shutdownWaitSeconds
-      + ", token=" + ( token == null ? "none" : "****" ) + ", workerSecret=" + ( workerSecret == null ? "issued by Tray"
+      + ", serverRunsOnly=" + serverRunsOnly + ", pentahoServers=" + pentahoServers + ", token=" + ( token == null ? "none" : "****" ) + ", workerSecret=" + ( workerSecret == null ? "issued by Tray"
       : "****" ) + "]";
   }
 }

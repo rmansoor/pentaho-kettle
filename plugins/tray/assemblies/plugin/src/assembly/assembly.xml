@@ -12,12 +12,27 @@
       <outputDirectory>.</outputDirectory>
       <filtered>true</filtered>
     </file>
+    <file>
+      <source>${project.basedir}/src/main/resources/NOTICE.txt</source>
+      <outputDirectory>.</outputDirectory>
+    </file>
+    <file>
+      <source>${project.basedir}/src/main/resources/licenses/Apache-2.0.txt</source>
+      <outputDirectory>licenses</outputDirectory>
+    </file>
   </files>
   <dependencySets>
     <dependencySet>
       <useProjectArtifact>false</useProjectArtifact>
       <includes>
         <include>org.pentaho.di.plugins:pentaho-tray-plugin-core:jar</include>
+      </includes>
+    </dependencySet>
+    <dependencySet>
+      <useProjectArtifact>false</useProjectArtifact>
+      <outputDirectory>lib</outputDirectory>
+      <includes>
+        <include>com.nimbusds:nimbus-jose-jwt:jar</include>
       </includes>
     </dependencySet>
   </dependencySets>

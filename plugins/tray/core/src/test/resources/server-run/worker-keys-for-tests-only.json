@@ -1,0 +1,3 @@
+{"note": "Test keys, published with their private parts: never use these keys for anything but tests.",
+ "encryption": {"kty":"EC","d":"cv0chVcSBf1Bl6AWyU-XYi-5qgNJGhg_nISGyHAL69g","use":"enc","crv":"P-256","kid":"9hbGAq_-MRGdMTXkBkf6WqPWZ-dRkkqnwlQIwrVQdgQ","x":"0LWv-7GXU7mw8vfzKaIcoEtBMrS-tKup6BOC_uQe19o","y":"i50rHuzIz9ys71MS6mSHgCAOlRLyehd4hcjPZggBoJg"},
+ "signing": {"kty":"EC","d":"F6G-Xnr8UVk-eqa6k-c1xkmpweclQvjlYKBJP86DP3Y","use":"sig","crv":"P-256","kid":"l35ju2XHDDvB2qfXb_90VTF4Xve07Uca0s_yTsocNqo","x":"bDCSMyBF-ni9qrb5L1BHqH_BVuYMZdSL58FRcpszutw","y":"aojNsx9aKbQR4TloSUsBE9kHb6hj8EzLywVu_8YeeiM"}}
