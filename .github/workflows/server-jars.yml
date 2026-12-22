@@ -1,7 +1,7 @@
 name: server-jars
 
 # Builds and tests the Kettle jars this branch patches for the Pentaho Server (CWBA-400): kettle-engine (CWDI-342 lock
-# order), the PUR plugin (pdi-pur-plugin-core) and the server's PDI plugin zips (CWBA-689). To add a module: add it here, in the collect step, and in
+# order), the PUR plugin (pdi-pur-plugin-core) and the server's PDI core plugins zip (CWBA-689). To add a module: add it here, in the collect step, and in
 # pentaho-platform's patched-libraries workflow.
 #
 # A push to helix/11.1 keeps the jars and their POMs as the artifact "server-jars". They are published to the registry
@@ -123,21 +123,21 @@ jobs:
         run: |
           .github/ci-mvn.sh -B -ntp -pl engine,plugins/pur/core verify
 
-      # CWBA-689: the server's PDI plugin zips, built here so they carry this branch's Guava (pentaho-kettle#7) and the
-      # server takes them as they are. Their own modules and tests; the rest of Kettle from the registry, as above.
-      - name: Build and test the server's PDI plugin zips (pdi-core-plugins, streaming JMS and MQTT)
+      # CWBA-689: the server's PDI core plugins zip, built here so it carries this branch's Guava (pentaho-kettle#7) and
+      # the server takes it as it is. Its own modules and tests; the rest of Kettle from the registry, as above.
+      # The streaming JMS and MQTT zips aren't built here yet: they need pentaho-metaverse-api, which no registry we
+      # use has.
+      - name: Build and test the server's PDI core plugins zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          .github/ci-mvn.sh -B -ntp verify -pl plugins/core/impl,plugins/core/ui,plugins/core/assemblies/plugin,plugins/streaming/impls/jms,plugins/streaming/impls/mqtt,plugins/streaming/assemblies/jms-plugin,plugins/streaming/assemblies/mqtt-plugin
+          .github/ci-mvn.sh -B -ntp verify -pl plugins/core/impl,plugins/core/ui,plugins/core/assemblies/plugin
 
-      - name: The plugin zips carry this branch's Guava
+      - name: The plugin zip carries this branch's Guava
         run: |
           set -euo pipefail
           want=$(sed -n 's:.*<guava.version>\(.*\)</guava.version>.*:\1:p' pom.xml | head -1)
-          for z in plugins/core/assemblies/plugin/target/pdi-core-plugins-*.zip \
-                   plugins/streaming/assemblies/jms-plugin/target/pentaho-streaming-jms-plugin-zip-*.zip \
-                   plugins/streaming/assemblies/mqtt-plugin/target/pentaho-streaming-mqtt-plugin-zip-*.zip; do
+          for z in plugins/core/assemblies/plugin/target/pdi-core-plugins-*.zip; do
             found=$(unzip -Z1 "$z" | grep -E '/guava-[0-9][^/]*\.jar$' || true)
             echo "$z: ${found:-no guava}"
             if [ -n "$found" ] && echo "$found" | grep -vq "/guava-$want.jar"; then
@@ -154,10 +154,6 @@ jobs:
           cp "engine/pom.xml" "server-jars/kettle-engine.pom"
           cp plugins/core/assemblies/plugin/target/pdi-core-plugins-11.1.0.0-SNAPSHOT.zip server-jars/pdi-core-plugins.zip
           cp plugins/core/assemblies/plugin/pom.xml server-jars/pdi-core-plugins.pom
-          cp plugins/streaming/assemblies/jms-plugin/target/pentaho-streaming-jms-plugin-zip-11.1.0.0-SNAPSHOT.zip server-jars/pentaho-streaming-jms-plugin-zip.zip
-          cp plugins/streaming/assemblies/jms-plugin/pom.xml server-jars/pentaho-streaming-jms-plugin-zip.pom
-          cp plugins/streaming/assemblies/mqtt-plugin/target/pentaho-streaming-mqtt-plugin-zip-11.1.0.0-SNAPSHOT.zip server-jars/pentaho-streaming-mqtt-plugin-zip.zip
-          cp plugins/streaming/assemblies/mqtt-plugin/pom.xml server-jars/pentaho-streaming-mqtt-plugin-zip.pom
 
       - uses: actions/upload-artifact@v4
         with:
