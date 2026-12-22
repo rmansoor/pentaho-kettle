@@ -28,6 +28,8 @@
     <pdi.version>11.1.0.0-SNAPSHOT</pdi.version>
     <!-- the shared storage library, from rmansoor/vfs's GitHub Packages registry -->
     <helix-vfs-lib.version>0.1.0-SNAPSHOT</helix-vfs-lib.version>
+    <!-- CWBA-741: run grants (RunGrantClient) for runs on Tray and Carte workers -->
+    <helix-plugin-core.version>0.1.0-SNAPSHOT</helix-plugin-core.version>
   </properties>
   <modules>
     <module>core</module>
