@@ -37,7 +37,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * A server VFS connection used from a worker run (CWBA-741): every call goes to the server's run-vfs endpoints, signed
+ * A server VFS connection used from a worker run (CWBA-741): every call goes to the server's run grant VFS endpoints (/api/grants/v1/vfs/), signed
  * with the run's grant, and the server does the storage call as the run's owner. No storage secret reaches the worker.
  *
  * <p>The protocol, which the server's proxy in the helix-cloud-storage plugin answers:
@@ -53,8 +53,8 @@ import java.util.Objects;
  */
 final class GrantClient implements VfsClient {
 
-  /** The run-vfs endpoints, under the server's base URL. */
-  static final String BASE = "plugin/helix-cloud-storage/api/v1/run-vfs/";
+  /** The VFS endpoints of the server's run grants (CWBA-741), under the server's base URL. */
+  static final String BASE = "api/grants/v1/vfs/";
   static final String GRANT_GONE = "This run's grant for VFS connections is no longer valid (the run ended, or the server"
     + " restarted); run it again.";
   private static final ObjectMapper JSON = new ObjectMapper();

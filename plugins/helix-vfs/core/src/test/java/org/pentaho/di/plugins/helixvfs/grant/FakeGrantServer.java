@@ -42,7 +42,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * The server's side of a worker's vfsc calls (CWBA-741), for tests: the grant endpoints' bind, and the run-vfs proxy
+ * The server's side of a worker's vfsc calls (CWBA-741), for tests: the grant endpoints' bind, and the grant VFS endpoints
  * the helix-cloud-storage plugin will serve, on a real HTTP port. Like the real proxy, it checks the call's signature
  * by the key the grant is bound to, refuses connections outside the grant's scope or kept on the server, and calls
  * the server's {@link IVfsConnectionService} as the grant's owner.
