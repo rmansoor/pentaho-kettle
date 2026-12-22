@@ -58,8 +58,8 @@ import java.util.Date;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-import static org.mockito.Matchers.any;
-import static org.mockito.Matchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -126,8 +126,15 @@ public class StatusPagesTextTest {
 
   private String page( BaseHttpServlet servlet, String contextPath ) throws Exception {
     when( request.getContextPath() ).thenReturn( contextPath );
-    servlet.doGet( request, response );
+    when( request.getRequestURI() ).thenReturn( contextPath );
+    get( servlet );
     return written.toString() + bytes.toString( "UTF-8" );
+  }
+
+  /** A GET through the servlet's public entry point (doGet is protected in the Jakarta API). */
+  private void get( jakarta.servlet.http.HttpServlet servlet ) throws Exception {
+    when( request.getMethod() ).thenReturn( "GET" );
+    servlet.service( (jakarta.servlet.ServletRequest) request, (jakarta.servlet.ServletResponse) response );
   }
 
   private static void assertIsText( String page, int times ) {
@@ -242,7 +249,7 @@ public class StatusPagesTextTest {
       new SocketPortAllocation( 4711, new Date(), NAME, NAME, NAME, NAME, NAME, NAME, NAME, NAME ) ) );
     parameter( ListServerSocketServlet.PARAM_HOSTNAME, "host" );
     when( request.getContextPath() ).thenReturn( ListServerSocketServlet.CONTEXT_PATH );
-    new ListServerSocketServlet( transMap ).doGet( request, response );
+    get( new ListServerSocketServlet( transMap ) );
     // This page is written in the platform's own character set.
     String page = new String( bytes.toByteArray() );
     assertIsText( page, 8 );
