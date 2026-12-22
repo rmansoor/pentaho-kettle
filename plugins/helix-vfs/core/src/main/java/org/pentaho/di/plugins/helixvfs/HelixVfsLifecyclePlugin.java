@@ -12,7 +12,6 @@
 
 package org.pentaho.di.plugins.helixvfs;
 
-import io.github.rmansoor.vfs.commons.VfsConnectionFileProvider;
 import io.github.rmansoor.vfs.commons.VfsConnectionResolver;
 import io.github.rmansoor.vfs.commons.VfsUris;
 import org.apache.commons.vfs2.FileSystemException;
@@ -60,7 +59,8 @@ public class HelixVfsLifecyclePlugin implements KettleLifecycleListener {
       return;
     }
     try {
-      dfsm.addProvider( VfsUris.SCHEME, new VfsConnectionFileProvider( resolver, StorageTypes::of ) );
+      // the metastore's connections on a desktop, the server's as the acting user inside a Helix server
+      dfsm.addProvider( VfsUris.SCHEME, new VfscFileProvider( resolver ) );
       LOG.info( "Cloud storage (VFS): vfsc:// mounted ({})", StorageTypes.OFFERED );
     } catch ( FileSystemException e ) {
       throw new LifecycleException( "Cloud storage (VFS): vfsc:// could not be mounted: " + e.getMessage(), e, false );
