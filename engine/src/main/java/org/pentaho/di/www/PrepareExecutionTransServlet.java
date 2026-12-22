@@ -242,7 +242,7 @@ public class PrepareExecutionTransServlet extends BaseHttpServlet implements Car
             out.println( "</pre>" );
             out.println( "<a href=\""
               + convertContextPath( GetTransStatusServlet.CONTEXT_PATH ) + "?name="
-              + URLEncoder.encode( transName, "UTF-8" ) + "&id=" + id + "\">"
+              + URLEncoder.encode( transName, "UTF-8" ) + "&id=" + URLEncoder.encode( id, "UTF-8" ) + "\">"
               + BaseMessages.getString( PKG, "TransStatusServlet.BackToTransStatusPage" ) + "</a><p>" );
             response.setStatus( HttpServletResponse.SC_BAD_REQUEST );
           }

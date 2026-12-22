@@ -414,6 +414,7 @@ public class GetTransStatusServlet extends BaseHttpServlet implements CartePlugi
               StepStatus stepStatus = new StepStatus( step );
               boolean snif = false;
               String htmlString = "";
+              String stepName = Encode.forHtml( stepStatus.getStepname() );
               if ( step.isRunning() && !step.isStopped() && !step.isPaused() ) {
                 snif = true;
                 String sniffLink =
@@ -422,13 +423,13 @@ public class GetTransStatusServlet extends BaseHttpServlet implements CartePlugi
                         + URLEncoder.encode( transName, "UTF-8" ) + "&id=" + URLEncoder.encode( id, "UTF-8" )
                         + "&lines=50" + "&copynr=" + step.getCopy() + "&type=" + SniffStepServlet.TYPE_OUTPUT
                         + "&step=" + URLEncoder.encode( step.getStepname(), "UTF-8" ) + "\">"
-                        + Encode.forHtml( stepStatus.getStepname() ) + "</a>";
-                stepStatus.setStepname( sniffLink );
+                        + stepName + "</a>";
+                stepName = sniffLink;
               }
 
               String rowClass = evenRow ? "cellTableEvenRow" : "cellTableOddRow";
               String cellClass = evenRow ? "cellTableEvenRowCell" : "cellTableOddRowCell";
-              htmlString = "<tr class=\"" + rowClass + "\"><td class=\"cellTableCell cellTableFirstColumn " + cellClass + "\">" + stepStatus.getStepname() + "</td>"
+              htmlString = "<tr class=\"" + rowClass + "\"><td class=\"cellTableCell cellTableFirstColumn " + cellClass + "\">" + stepName + "</td>"
                   + "<td class=\"cellTableCell " + cellClass + "\">" + stepStatus.getCopy() + "</td>"
                   + "<td class=\"cellTableCell " + cellClass + "\">" + stepStatus.getLinesRead() + "</td>"
                   + "<td class=\"cellTableCell " + cellClass + "\">" + stepStatus.getLinesWritten() + "</td>"
@@ -437,7 +438,7 @@ public class GetTransStatusServlet extends BaseHttpServlet implements CartePlugi
                   + "<td class=\"cellTableCell " + cellClass + "\">" + stepStatus.getLinesUpdated() + "</td>"
                   + "<td class=\"cellTableCell " + cellClass + "\">" + stepStatus.getLinesRejected() + "</td>"
                   + "<td class=\"cellTableCell " + cellClass + "\">" + stepStatus.getErrors() + "</td>"
-                  + "<td class=\"cellTableCell " + cellClass + "\">" + stepStatus.getStatusDescription() + "</td>"
+                  + "<td class=\"cellTableCell " + cellClass + "\">" + Encode.forHtml( stepStatus.getStatusDescription() ) + "</td>"
                   + "<td class=\"cellTableCell " + cellClass + "\">" + stepStatus.getSeconds() + "</td>"
                   + "<td class=\"cellTableCell " + cellClass + "\">" + stepStatus.getSpeed() + "</td>"
                   + "<td class=\"cellTableCell cellTableLastColumn " + cellClass + "\">" + stepStatus.getPriority() + "</td></tr>";

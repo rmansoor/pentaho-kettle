@@ -274,7 +274,7 @@ public class AddJobServlet extends BaseHttpServlet implements CartePluginInterfa
       } else {
         out.println( "<p>" );
         out.println( "<pre>" );
-        ex.printStackTrace( out );
+        out.println( Encode.forHtml( Const.getStackTracker( ex ) ) );
         out.println( "</pre>" );
       }
     }
