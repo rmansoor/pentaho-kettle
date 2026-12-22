@@ -73,4 +73,15 @@ public class CloudStorageDetailsTest {
     assertFalse( c.settings().containsValue( SECRET ) );
     assertEquals( "vfsc", s3( "x" ).getType() );
   }
+
+  @Test
+  public void theDialogNamesEverySignInMethodOfTheBundledStores() {
+    for ( io.github.rmansoor.vfs.VfsProvider p : java.util.List.of( new io.github.rmansoor.vfs.s3.S3Provider(),
+      new io.github.rmansoor.vfs.azure.AzureProvider(), new io.github.rmansoor.vfs.gcs.GcsProvider() ) ) {
+      for ( String m : p.authMethods() ) {
+        org.junit.Assert.assertNotEquals( p.type() + " " + m, m, CloudStorageComposite.authLabel( m ) );
+      }
+    }
+    org.junit.Assert.assertEquals( "newMethod", CloudStorageComposite.authLabel( "newMethod" ) );
+  }
 }
