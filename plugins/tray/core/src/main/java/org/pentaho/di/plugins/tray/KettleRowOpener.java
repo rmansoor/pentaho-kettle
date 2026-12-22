@@ -1,0 +1,201 @@
+/*! ******************************************************************************
+ *
+ * Pentaho Data Integration
+ *
+ * Copyright (C) 2026 by Hitachi Vantara : http://www.pentaho.com
+ *
+ *******************************************************************************
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with
+ * the License. You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ ******************************************************************************/
+
+package org.pentaho.di.plugins.tray;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.pentaho.di.core.exception.KettleException;
+import org.pentaho.di.core.exception.KettleStepException;
+import org.pentaho.di.core.exception.KettleValueException;
+import org.pentaho.di.core.logging.KettleLogStore;
+import org.pentaho.di.core.logging.LogLevel;
+import org.pentaho.di.core.logging.LoggingObjectType;
+import org.pentaho.di.core.logging.LoggingRegistry;
+import org.pentaho.di.core.logging.SimpleLoggingObject;
+import org.pentaho.di.core.row.RowMetaInterface;
+import org.pentaho.di.core.row.ValueMetaInterface;
+import org.pentaho.di.core.row.value.ValueMetaTimestamp;
+import org.pentaho.di.repository.Repository;
+import org.pentaho.di.trans.Trans;
+import org.pentaho.di.trans.TransAdapter;
+import org.pentaho.di.trans.TransMeta;
+import org.pentaho.di.trans.step.RowAdapter;
+import org.pentaho.di.trans.step.StepInterface;
+import org.pentaho.di.www.SlaveServerConfig;
+
+/**
+ * Runs a transformation for {@code trayRows} (CWDI-332) and feeds one step's rows in, each written as a JSON array.
+ * It loads the transformation with {@link KettleRunStarter#loadTrans}, the code a Tray run uses, so the same paths,
+ * repository rules, parameters and variables apply. The run isn't put in Carte's list of runs: it isn't a run Tray
+ * tracks, and its rows go to the caller only.
+ */
+class KettleRowOpener implements TrayRowsServlet.Opener {
+
+  private static final ObjectMapper JSON = new ObjectMapper();
+
+  private final SlaveServerConfig config;
+
+  KettleRowOpener( SlaveServerConfig config ) {
+    this.config = config;
+  }
+
+  @Override
+  public TrayRowsServlet.Reading open( TrayRunRequest r, String step, RowFeed feed )
+    throws TrayRunServlet.NotFoundException, KettleException {
+    Repository repository = r.repository ? KettleRunStarter.repository( config, r ) : null;
+    TransMeta meta = KettleRunStarter.loadTrans( r, repository );
+    if ( meta.findStep( step ) == null ) {
+      throw new TrayRunServlet.NotFoundException( "no step '" + step + "' in transformation " + meta.getName() );
+    }
+    meta.setVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE, r.trayJobId );
+    List<Map<String, Object>> fields = fields( meta.getStepFields( step ) );
+
+    LogLevel logLevel = r.logLevel == null ? LogLevel.BASIC : LogLevel.getLogLevelForCode( r.logLevel );
+    SimpleLoggingObject logObject =
+      new SimpleLoggingObject( TrayRowsServlet.CONTEXT_PATH, LoggingObjectType.CARTE, null );
+    logObject.setContainerObjectId( r.trayJobId );
+    logObject.setLogLevel( logLevel );
+    Trans trans = new Trans( meta, logObject );
+    trans.setRepository( repository );
+    trans.setLogLevel( logLevel );
+    trans.prepareExecution( null );
+    List<StepInterface> copies = trans.findStepInterfaces( step );
+    RowAdapter listener = new RowAdapter() {
+      @Override
+      public void rowWrittenEvent( RowMetaInterface rowMeta, Object[] row ) throws KettleStepException {
+        if ( feed.isClosed() ) {
+          return;
+        }
+        try {
+          feed.put( json( rowMeta, row ) );
+        } catch ( KettleValueException | JsonProcessingException e ) {
+          throw new KettleStepException( "Tray rows: a value of step '" + step + "' can't be sent", e );
+        }
+      }
+    };
+    for ( StepInterface copy : copies ) {
+      copy.addRowListener( listener );
+    }
+    trans.addTransListener( new TransAdapter() {
+      @Override
+      public void transFinished( Trans t ) {
+        feed.end( t.getErrors() > 0 && !t.isStopped()
+          ? "the transformation failed with " + t.getErrors() + " error(s); the worker's log says why" : null );
+      }
+    } );
+    return new TrayRowsServlet.Reading() {
+      private boolean started;
+
+      @Override
+      public List<Map<String, Object>> fields() {
+        return fields;
+      }
+
+      @Override
+      public void start() throws KettleException {
+        started = true;
+        trans.startThreads();
+      }
+
+      @Override
+      public void stop() {
+        try {
+          if ( started ) {
+            if ( !trans.isFinishedOrStopped() ) {
+              trans.stopAll();
+            }
+            trans.waitUntilFinished();
+          }
+        } finally {
+          String channel = trans.getLogChannelId();
+          KettleLogStore.discardLines( channel, true );
+          LoggingRegistry.getInstance().removeIncludingChildren( channel );
+        }
+      }
+    };
+  }
+
+  static List<Map<String, Object>> fields( RowMetaInterface rowMeta ) {
+    List<Map<String, Object>> fields = new ArrayList<>();
+    for ( ValueMetaInterface v : rowMeta.getValueMetaList() ) {
+      Map<String, Object> f = new LinkedHashMap<>();
+      f.put( "name", v.getName() );
+      f.put( "type", v.getTypeDesc() );
+      f.put( "length", v.getLength() );
+      f.put( "precision", v.getPrecision() );
+      fields.add( f );
+    }
+    return fields;
+  }
+
+  /**
+   * One row as a JSON array. Integers, numbers and big numbers are JSON numbers (a number that isn't finite is a
+   * string), dates and timestamps ISO-8601 instants, binary Base64, anything else its text.
+   */
+  static String json( RowMetaInterface rowMeta, Object[] row ) throws KettleValueException, JsonProcessingException {
+    int n = rowMeta.size();
+    List<Object> values = new ArrayList<>( n );
+    for ( int i = 0; i < n; i++ ) {
+      ValueMetaInterface v = rowMeta.getValueMeta( i );
+      Object data = row == null || i >= row.length ? null : row[ i ];
+      values.add( v.isNull( data ) ? null : value( v, data ) );
+    }
+    return JSON.writeValueAsString( values );
+  }
+
+  private static Object value( ValueMetaInterface v, Object data ) throws KettleValueException {
+    switch ( v.getType() ) {
+      case ValueMetaInterface.TYPE_INTEGER:
+        return v.getInteger( data );
+      case ValueMetaInterface.TYPE_NUMBER:
+        Double d = v.getNumber( data );
+        return d == null || d.isNaN() || d.isInfinite() ? String.valueOf( d ) : d;
+      case ValueMetaInterface.TYPE_BIGNUMBER:
+        return v.getBigNumber( data );
+      case ValueMetaInterface.TYPE_BOOLEAN:
+        return v.getBoolean( data );
+      case ValueMetaInterface.TYPE_TIMESTAMP:
+        Timestamp t = v instanceof ValueMetaTimestamp ts ? ts.getTimestamp( data ) : null;
+        if ( t != null ) {
+          return t.toInstant().toString();
+        }
+        Date td = v.getDate( data );
+        return td == null ? null : td.toInstant().toString();
+      case ValueMetaInterface.TYPE_DATE:
+        Date date = v.getDate( data );
+        return date == null ? null : date.toInstant().toString();
+      case ValueMetaInterface.TYPE_BINARY:
+        byte[] b = v.getBinary( data );
+        return b == null ? null : Base64.getEncoder().encodeToString( b );
+      default:
+        return v.getString( data );
+    }
+  }
+}

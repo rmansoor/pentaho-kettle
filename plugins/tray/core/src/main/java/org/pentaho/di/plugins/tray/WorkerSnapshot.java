@@ -183,6 +183,7 @@ public class WorkerSnapshot {
     if ( config.isRunLogServed() ) {
       capabilities.add( TrayLogServlet.CAPABILITY );
       capabilities.add( TrayDetailsServlet.CAPABILITY ); // CWDI-247: steps, entries and layout, under the same rule
+      capabilities.add( TrayRowsServlet.CAPABILITY ); // CWDI-332: a step's rows, under the same rule
     }
     m.put( "capabilities", capabilities );
     m.put( "startedAt", Instant.ofEpochMilli( runtime.getStartTime() ).toString() );
@@ -206,6 +207,8 @@ public class WorkerSnapshot {
         reported.put( r.carteId, r.status );
       }
     }
+    // CWDI-332: a transformation running for trayRows holds a slot too, though it isn't one of Carte's runs.
+    active += TrayRowsServlet.active();
     // Forget runs Carte has purged; Tray keeps their history.
     acknowledged.keySet().retainAll( present );
 

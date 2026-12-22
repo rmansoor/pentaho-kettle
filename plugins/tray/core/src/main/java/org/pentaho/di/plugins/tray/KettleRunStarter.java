@@ -115,32 +115,7 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
   private TrayRunServlet.Started startTrans( TrayRunRequest r, Repository repository, LogLevel logLevel, String carteId,
                                              SimpleLoggingObject logObject )
     throws TrayRunServlet.NotFoundException, KettleException {
-    TransMeta meta;
-    if ( repository == null ) {
-      meta = new TransMeta( existing( r.path ) );
-    } else {
-      RepositoryDirectoryInterface dir = directory( repository, r.path );
-      ObjectId id = repository.getTransformationID( name( r.path ), dir );
-      if ( id == null ) {
-        throw new TrayRunServlet.NotFoundException( "no transformation " + r.path + " in the repository" );
-      }
-      meta = repository.loadTransformation( id, null );
-    }
-    // Same as executeTrans: declared parameters get their values, everything else is a variable. The Trans
-    // constructor copies both from the meta and activates the parameters.
-    String[] declared = meta.listParameters();
-    for ( Map.Entry<String, String> p : r.parameters.entrySet() ) {
-      if ( contains( declared, p.getKey() ) ) {
-        try {
-          meta.setParameterValue( p.getKey(), p.getValue() );
-        } catch ( UnknownParamException e ) {
-          meta.setVariable( p.getKey(), p.getValue() );
-        }
-      } else {
-        meta.setVariable( p.getKey(), p.getValue() );
-      }
-    }
-    r.variables.forEach( meta::setVariable );
+    TransMeta meta = loadTrans( r, repository );
     meta.setVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE, r.trayJobId );
 
     TransExecutionConfiguration config = new TransExecutionConfiguration();
@@ -237,9 +212,48 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     return new TrayRunServlet.Started( carteId, meta.getName() );
   }
 
+  /**
+   * The transformation a request names, with its parameters and variables set: the one way a Tray request loads a
+   * transformation, for runs and for rows (CWDI-332).
+   */
+  static TransMeta loadTrans( TrayRunRequest r, Repository repository )
+    throws TrayRunServlet.NotFoundException, KettleException {
+    TransMeta meta;
+    if ( repository == null ) {
+      meta = new TransMeta( existing( r.path ) );
+    } else {
+      RepositoryDirectoryInterface dir = directory( repository, r.path );
+      ObjectId id = repository.getTransformationID( name( r.path ), dir );
+      if ( id == null ) {
+        throw new TrayRunServlet.NotFoundException( "no transformation " + r.path + " in the repository" );
+      }
+      meta = repository.loadTransformation( id, null );
+    }
+    // Same as executeTrans: declared parameters get their values, everything else is a variable. The Trans
+    // constructor copies both from the meta and activates the parameters.
+    String[] declared = meta.listParameters();
+    for ( Map.Entry<String, String> p : r.parameters.entrySet() ) {
+      if ( contains( declared, p.getKey() ) ) {
+        try {
+          meta.setParameterValue( p.getKey(), p.getValue() );
+        } catch ( UnknownParamException e ) {
+          meta.setVariable( p.getKey(), p.getValue() );
+        }
+      } else {
+        meta.setVariable( p.getKey(), p.getValue() );
+      }
+    }
+    r.variables.forEach( meta::setVariable );
+    return meta;
+  }
+
   /** Repository sources use the repository this Carte is configured with (carte config {@code <repository>}). */
   private Repository repository( TrayRunRequest r ) throws TrayRunServlet.NotFoundException, KettleException {
-    SlaveServerConfig config = transformations.getSlaveServerConfig();
+    return repository( transformations.getSlaveServerConfig(), r );
+  }
+
+  static Repository repository( SlaveServerConfig config, TrayRunRequest r )
+    throws TrayRunServlet.NotFoundException, KettleException {
     if ( config == null || Utils.isEmpty( config.getRepositoryId() ) ) {
       throw new TrayRunServlet.NotFoundException( "this Carte has no repository configured" );
     }
