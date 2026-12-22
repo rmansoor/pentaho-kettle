@@ -11,6 +11,8 @@
  ******************************************************************************/
 package org.pentaho.di.plugins.helixvfs;
 
+import org.pentaho.di.core.variables.VariableSpace;
+import org.pentaho.di.core.vfs.configuration.KettleGenericFileSystemConfigBuilder;
 import io.github.rmansoor.vfs.commons.VfsConnectionFileProvider;
 import io.github.rmansoor.vfs.commons.VfsConnectionResolver;
 import org.apache.commons.logging.Log;
@@ -23,8 +25,6 @@ import org.apache.commons.vfs2.FileSystemOptions;
 import org.apache.commons.vfs2.provider.FileProvider;
 import org.apache.commons.vfs2.provider.VfsComponent;
 import org.apache.commons.vfs2.provider.VfsComponentContext;
-import org.pentaho.di.core.variables.VariableSpace;
-import org.pentaho.di.core.vfs.configuration.KettleGenericFileSystemConfigBuilder;
 import org.pentaho.di.plugins.helixvfs.grant.GrantStorage;
 import org.pentaho.di.plugins.helixvfs.server.ServerMode;
 

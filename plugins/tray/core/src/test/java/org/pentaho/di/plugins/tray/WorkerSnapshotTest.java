@@ -191,6 +191,25 @@ public class WorkerSnapshotTest {
   }
 
   @Test
+  public void registrationCarriesTheInstalledPluginsReadOnce() {
+    int[] reads = { 0 };
+    List<Map<String, Object>> list = List.of( Map.of( "id", "cdc-plugin", "source", "plugin-manager" ) );
+    snapshot.setInstalledPlugins( () -> {
+      reads[ 0 ]++;
+      return list;
+    } );
+    assertEquals( list, snapshot.registration().get( "plugins" ) );
+    assertEquals( list, snapshot.registration().get( "plugins" ) );
+    assertEquals( 1, reads[ 0 ] );
+  }
+
+  @Test
+  public void registrationLeavesOutPluginsThatCantBeRead() {
+    snapshot.setInstalledPlugins( () -> null );
+    assertFalse( snapshot.registration().containsKey( "plugins" ) );
+  }
+
+  @Test
   public void registrationCarriesIdentityAndCapacity() {
     Map<String, Object> reg = snapshot.registration();
     assertEquals( "w1", reg.get( "workerId" ) );

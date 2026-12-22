@@ -96,7 +96,7 @@ jobs:
 
       # The plugin runs on Helix's kettle-core, whose VFS options differ from the registry's (vfsc gets the step's
       # variables, CWBA-741): build it from this checkout, so the plugin is tested against what the server ships.
-      # WorkerTransformationTest fails on a kettle-core without that change, so the tests show which one they ran on.
+      # (The registry's kettle-core hid a bug: with the step's variables in the options, a folder a step made was lost.)
       - name: Build and install kettle-core from this checkout
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
