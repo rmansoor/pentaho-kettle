@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ******************************************************************************
+ *
+ * Pentaho
+ *
+ * Copyright (C) 2026 by Pentaho Canada Inc. : http://www.pentaho.com
+ *
+ * Use of this software is governed by the Business Source License included
+ * in the LICENSE.TXT file.
+ *
+ * Change Date: 2030-06-15
+ ******************************************************************************* -->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.pentaho.di.plugins</groupId>
+    <artifactId>pdi-plugins</artifactId>
+    <version>11.1.0.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>helix-vfs</artifactId>
+  <version>11.1.0.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>PDI Helix cloud storage (VFS) connections</name>
+  <description>Cloud storage connections (Amazon S3, Azure Blob Storage, Google Cloud Storage) as vfsc:// for PDI,
+    built on the shared VFS library (CWBA-395)</description>
+  <properties>
+    <pdi.version>11.1.0.0-SNAPSHOT</pdi.version>
+    <!-- the shared storage library, from rmansoor/vfs's GitHub Packages registry -->
+    <helix-vfs-lib.version>0.1.0-SNAPSHOT</helix-vfs-lib.version>
+  </properties>
+  <modules>
+    <module>core</module>
+    <module>assemblies</module>
+  </modules>
+</project>

@@ -117,6 +117,7 @@
         <module>email-messages</module>
         <module>mail-job</module>
         <module>repo-vfs</module>
+        <module>helix-vfs</module>
         <module>s3-vfs</module>
         <module>kafka</module>
       </modules>

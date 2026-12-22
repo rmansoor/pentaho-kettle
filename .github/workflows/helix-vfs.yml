@@ -1,0 +1,136 @@
+name: helix-vfs
+
+# Builds and tests the cloud storage connections plugin, plugins/helix-vfs (CWBA-395): vfsc:// for PDI over the shared
+# storage library rmansoor/vfs. The end-to-end tests run real transformations against Amazon S3 (MinIO), Azure Blob
+# Storage (Azurite) and Google Cloud Storage (fake-gcs-server) in Docker; here they must run, not be skipped.
+# The plugin zip is kept as the artifact "pdi-helix-vfs-plugin".
+
+on:
+  push:
+    branches: [ 'helix/11.1' ]
+    paths: [ 'plugins/helix-vfs/**', '.github/workflows/helix-vfs.yml' ]
+  pull_request:
+    branches: [ 'helix/11.1' ]
+    paths: [ 'plugins/helix-vfs/**', '.github/workflows/helix-vfs.yml' ]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: helix-vfs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - id: m2
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: m2-helix-vfs-${{ hashFiles('plugins/helix-vfs/**/pom.xml') }}
+          restore-keys: m2-helix-vfs-
+
+      # Pentaho's 11.1 artifacts (Kettle included) come from rmansoor/pentaho-platform's registry and the storage
+      # library from rmansoor/vfs's; both are public, so the workflow's own token reads them.
+      - name: Write Maven settings
+        run: |
+          mkdir -p ~/.m2
+          cat > ~/.m2/settings.xml <<'EOF'
+          <settings>
+            <servers>
+              <server>
+                <id>github-packages</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.GITHUB_TOKEN}</password>
+              </server>
+              <server>
+                <id>vfs</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.GITHUB_TOKEN}</password>
+              </server>
+            </servers>
+            <mirrors>
+              <mirror>
+                <id>github-packages</id>
+                <mirrorOf>*,!central,!github-packages,!vfs</mirrorOf>
+                <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
+              </mirror>
+            </mirrors>
+            <profiles>
+              <profile>
+                <id>github-packages</id>
+                <repositories>
+                  <repository>
+                    <id>github-packages</id>
+                    <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
+                    <snapshots><enabled>true</enabled></snapshots>
+                  </repository>
+                  <repository>
+                    <id>vfs</id>
+                    <url>https://maven.pkg.github.com/rmansoor/vfs</url>
+                    <snapshots><enabled>true</enabled><updatePolicy>always</updatePolicy></snapshots>
+                  </repository>
+                </repositories>
+                <pluginRepositories>
+                  <pluginRepository>
+                    <id>github-packages</id>
+                    <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
+                    <snapshots><enabled>true</enabled></snapshots>
+                  </pluginRepository>
+                </pluginRepositories>
+              </profile>
+            </profiles>
+            <activeProfiles>
+              <activeProfile>github-packages</activeProfile>
+            </activeProfiles>
+          </settings>
+          EOF
+
+      - name: Build and test the plugin (emulators required)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          .github/ci-mvn.sh -B -ntp -f plugins/helix-vfs/pom.xml verify -Dhelixvfs.emulators.required=true
+
+      - name: Check the plugin zip
+        run: |
+          z=$(ls plugins/helix-vfs/assemblies/target/pdi-helix-vfs-plugin-*.zip)
+          unzip -l "$z" | awk '{print $4}' > zip.txt
+          grep -qx 'helix-vfs/pdi-helix-vfs-core-11.1.0.0-SNAPSHOT.jar' zip.txt
+          for j in vfs-core vfs-commons vfs-s3 vfs-azure vfs-gcs jackson-datatype-jsr310; do grep -q "^helix-vfs/lib/$j-" zip.txt; done
+          # PDI has these; a second copy in the plugin would clash
+          ! grep -E '^helix-vfs/lib/(commons-vfs2|slf4j-|kettle-|jackson-(core|databind|annotations)-)' zip.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdi-helix-vfs-plugin
+          path: plugins/helix-vfs/assemblies/target/pdi-helix-vfs-plugin-*.zip
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Clean the Maven repository for the cache
+        if: github.ref == 'refs/heads/helix/11.1' && steps.m2.outputs.cache-hit != 'true'
+        run: |
+          find ~/.m2/repository -name maven-metadata-local.xml -exec dirname {} \; | sort -u | while read -r d; do rm -rf "$d"; done
+          { find ~/.m2/repository -name '*.lastUpdated' -exec grep -lE '\.error=.' {} + || true; } | while read -r f; do rm -f "$f"; done
+          rm -rf ~/.m2/repository/io/github/rmansoor/vfs
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/helix/11.1' && steps.m2.outputs.cache-hit != 'true'
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.m2.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: helix-vfs-test-reports
+          path: 'plugins/helix-vfs/**/target/*-reports/'
+          retention-days: 7
