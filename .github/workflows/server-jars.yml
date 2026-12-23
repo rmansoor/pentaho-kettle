@@ -158,11 +158,16 @@ jobs:
           .github/ci-mvn.sh -B -ntp verify -pl plugins/core/impl,plugins/core/ui,plugins/core/assemblies/plugin
 
       # CWDI-330: the Tray worker plugin, which the server package ships for the worker that comes with the server.
-      # Its own modules and tests; the rest of Kettle from the registry, as above.
+      # Its own modules and tests, against this branch's kettle-core (it uses kettle-core's log filter, CWDI-208, which
+      # the registry's may lack until this build is published). Its tests run real Metadata Injection steps, from
+      # meta-inject-plugins-impl, which no registry has for 11.1: see ci-meta-inject-for-tests.sh. The rest from the
+      # registry, as above.
       - name: Build and test the Tray worker plugin zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          .github/ci-mvn.sh -B -ntp -pl core install -DskipTests
+          .github/ci-meta-inject-for-tests.sh
           .github/ci-mvn.sh -B -ntp verify -pl plugins/tray/core,plugins/tray/assemblies/plugin
 
       - name: The plugin zip carries this branch's Guava
