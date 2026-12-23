@@ -57,6 +57,12 @@ public final class RunCannotStart extends KettleException {
    * the worker took the type back. {@link #types()} names the types.
    */
   public static final String CONNECTOR_OFF = "start_connector_off";
+  /**
+   * A connection's connector type isn't on this worker, and the worker couldn't fetch it from the run's server
+   * (CWBA-818): for example the grant covers no connection of that type, plain http isn't allowed, or a file failed its
+   * check. {@link #types()} names the types; the worker's log and the job's error say why.
+   */
+  public static final String CONNECTOR_UNAVAILABLE = "start_connector_unavailable";
 
   /** Kettle's words for a database type it has no plugin for; the id is all that is kept. */
   private static final Pattern NO_DATABASE_TYPE =
@@ -81,7 +87,10 @@ public final class RunCannotStart extends KettleException {
     this.types = List.copyOf( types );
   }
 
-  /** For {@link #CONNECTOR_OFF}: the connector types the run needs and this worker took back; else empty. */
+  /**
+   * For {@link #CONNECTOR_OFF} and {@link #CONNECTOR_UNAVAILABLE}: the connector types the run needs and this worker
+   * doesn't have; else empty.
+   */
   public List<String> types() {
     return types;
   }
@@ -166,7 +175,7 @@ public final class RunCannotStart extends KettleException {
 
   /**
    * Connector types this worker lacks and couldn't fetch from the run's server (CWBA-802): {@link #CONNECTOR_OFF} when
-   * the server has each one's plugin turned off or being removed, else {@link #MISSING_PLUGIN} with the reasons.
+   * the server has each one's plugin turned off or being removed, else {@link #CONNECTOR_UNAVAILABLE} with the reasons.
    *
    * @param why type to why it couldn't be had, one sentence each
    */
@@ -180,8 +189,8 @@ public final class RunCannotStart extends KettleException {
     for ( String t : types ) {
       parts.add( t + " (" + why.getOrDefault( t, "it couldn't be fetched" ) + ")" );
     }
-    return new RunCannotStart( MISSING_PLUGIN, "this worker has no connector type " + String.join( ", ", parts )
-      + " and couldn't fetch it from the run's server" );
+    return new RunCannotStart( CONNECTOR_UNAVAILABLE, "this worker has no connector type " + String.join( ", ", parts )
+      + " and couldn't fetch it from the run's server", types );
   }
 
   /** Steps or entries loaded as placeholders because their plugin isn't installed here. */
