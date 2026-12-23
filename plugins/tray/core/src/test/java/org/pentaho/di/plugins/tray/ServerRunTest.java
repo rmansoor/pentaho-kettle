@@ -676,15 +676,119 @@ public class ServerRunTest {
       assertTrue( e.plain(), e.plain().startsWith( "the pipeline couldn't be read" ) );
     }
     assertNoTempFolders();
+    // A preview that isn't of a transformation's step, for 1 to 1000 rows, is refused before anything (CWDI-329).
+    for ( Object[] bad : new Object[][] {
+      { "transformation", Map.of( "step", "", "rows", 10 ), "names no step" },
+      { "transformation", Map.of( "step", "log", "rows", 0 ), "rows" },
+      { "transformation", Map.of( "step", "log", "rows", 1001 ), "rows" },
+      { "job", Map.of( "step", "log", "rows", 10 ), "transformation" } } ) {
+      next = pack( (String) bad[ 0 ], "/load.ktr", Map.of( "/load.ktr", trans( "load", "", "x" ) ),
+        Map.of( "preview", bad[ 1 ] ) );
+      try {
+        start();
+        fail( "started" );
+      } catch ( ServerRunPackage.Refused e ) {
+        assertTrue( e.getMessage(), e.getMessage().contains( (String) bad[ 2 ] ) );
+      }
+      assertNoTempFolders();
+    }
+    // A step that isn't there: nothing is kept or left behind.
     next = pack( "transformation", "/load.ktr", Map.of( "/load.ktr", trans( "load", "", "x" ) ),
-      Map.of( "preview", Map.of( "step", "log", "rows", 10 ) ) );
+      Map.of( "preview", Map.of( "step", "nowhere", "rows", 10 ) ) );
     try {
       start();
       fail( "started" );
-    } catch ( ServerRunPackage.Refused e ) {
-      assertTrue( e.getMessage().contains( "previews" ) );
+    } catch ( RunCannotStart e ) {
+      assertEquals( "CWDI-387: no worker has that step", RunCannotStart.CANNOT_LOAD, e.reason() );
+      assertTrue( e.plain(), e.plain().contains( "nowhere" ) );
     }
+    assertNull( PreviewRows.find( JOB_ID ) );
     assertNoTempFolders();
+  }
+
+  private static final String JOB_ID = "6f1c2d7e-0001-4a1b-8c2d-000000000001";
+
+  @Test
+  public void aPreviewRunsOnlyUpToItsStepAndKeepsItsRowsMaskedAndCapped() throws Exception {
+    PreviewRows.clear();
+    String five = trans( "load", "", "a=x${A}y", "b=${B}" ).replace( "<limit>1</limit>", "<limit>5</limit>" );
+    next = pack( "transformation", "/load.ktr", Map.of( "/load.ktr", five ),
+      Map.of( "variables", Map.of( "A", SECRET, "B", TOKEN ), "preview", Map.of( "step", "vars", "rows", 3 ) ) );
+    Trans t = runTrans();
+    assertEquals( log( t.getLogChannelId() ), 0, t.getErrors() );
+    assertNull( "the step after the preview's isn't there, so it never ran", t.findRunThread( "log" ) );
+    assertEquals( 2, t.getTransMeta().nrSteps() );
+
+    PreviewRows.Kept k = PreviewRows.find( JOB_ID );
+    assertNotNull( k );
+    assertTrue( k.awaitEnd( 10_000 ) );
+    assertEquals( List.of( "f0", "f1" ), k.fields.stream().map( f -> f.get( "name" ) ).toList() );
+    List<String> rows = k.rows();
+    assertEquals( "capped at the preview's 3", 3, rows.size() );
+    assertTrue( k.full() );
+    for ( String row : rows ) {
+      assertEquals( "[\"a=x***y\",\"b=***\"]", row );
+      assertFalse( row.contains( SECRET ) );
+      assertFalse( row.contains( TOKEN ) );
+    }
+    assertNull( k.error() );
+    assertNoTempFolders();
+    assertTrue( "handed over once", PreviewRows.take( JOB_ID, k ) );
+    assertNull( PreviewRows.find( JOB_ID ) );
+  }
+
+  @Test
+  public void aCappedPreviewOfAnEndlessSourceStopsAtOnceAndDoesntFail() throws Exception {
+    PreviewRows.clear();
+    String endless = trans( "load", "", "x" ).replace( "<limit>1</limit>", "<limit>10000000</limit>" )
+      .replace( "<never_ending>N</never_ending>", "<never_ending>Y</never_ending>" );
+    next = pack( "transformation", "/load.ktr", Map.of( "/load.ktr", endless ),
+      Map.of( "preview", Map.of( "step", "vars", "rows", 5 ), "limits", Map.of( "runSeconds", 60 ) ) );
+    long began = System.currentTimeMillis();
+    Trans t = runTrans();
+    assertTrue( "stopped by the cap, not the 60 s limit", System.currentTimeMillis() - began < 20_000 );
+    PreviewRows.Kept k = PreviewRows.find( JOB_ID );
+    assertTrue( k.awaitEnd( 10_000 ) );
+    assertEquals( 5, k.rows().size() );
+    assertTrue( k.full() );
+    assertNull( "a stop for the cap isn't a failure", k.error() );
+    assertTrue( t.isStopped() );
+    assertNoTempFolders();
+  }
+
+  @Test
+  public void aPreviewKeepsNoMoreBytesThanItMay() {
+    PreviewRows.Kept k = new PreviewRows.Kept( List.of(), 1000, 25 );
+    assertTrue( k.add( "[\"0123456789\"]" ) );
+    assertFalse( "a second row would pass 25 bytes", k.add( "[\"0123456789\"]" ) );
+    assertTrue( k.full() );
+    assertFalse( k.add( "[1]" ) );
+    assertEquals( 1, k.rows().size() );
+  }
+
+  @Test
+  public void aStepFedOnlyThroughADisabledHopIsLeftOut() throws Exception {
+    PreviewRows.clear();
+    String withDisabled = trans( "load", "", "x" )
+      .replace( "<order>", "<order><hop><from>other</from><to>vars</to><enabled>N</enabled></hop>" )
+      .replace( "</transformation>", "<step><name>other</name><type>RowGenerator</type><copies>1</copies><fields/><limit>1</limit>"
+        + "<never_ending>N</never_ending></step></transformation>" );
+    next = pack( "transformation", "/load.ktr", Map.of( "/load.ktr", withDisabled ),
+      Map.of( "preview", Map.of( "step", "vars", "rows", 3 ) ) );
+    Trans t = runTrans();
+    assertNull( "as on the Pentaho Server: a disabled hop doesn't feed the step", t.getTransMeta().findStep( "other" ) );
+    assertNotNull( t.getTransMeta().findStep( "rows" ) );
+    assertNoTempFolders();
+  }
+
+  @Test
+  public void aBinaryValueIsntSentInAPreview() throws Exception {
+    org.pentaho.di.core.row.RowMeta meta = new org.pentaho.di.core.row.RowMeta();
+    meta.addValueMeta( new org.pentaho.di.core.row.value.ValueMetaBinary( "b" ) );
+    meta.addValueMeta( new org.pentaho.di.core.row.value.ValueMetaString( "s" ) );
+    Object[] row = { SECRET.getBytes( java.nio.charset.StandardCharsets.UTF_8 ), "x" + SECRET };
+    assertEquals( "[null,\"x***\"]", KettleRowOpener.json( meta, row, v -> v.replace( SECRET, "***" ) ) );
+    assertTrue( "other reads send binaries", KettleRowOpener.json( meta, row ).startsWith( "[\"" ) );
   }
 
   // ---- CWDI-387: what can't start anywhere says so, and Tray fails the job instead of trying the next worker.
