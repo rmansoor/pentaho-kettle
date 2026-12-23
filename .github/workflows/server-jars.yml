@@ -2,8 +2,9 @@ name: server-jars
 
 # Builds and tests the Kettle jars this branch patches for the Pentaho Server (CWBA-400): kettle-core (CWDI-361 staged
 # plugin changes, CWBA-741 vfsc VFS options), kettle-engine (CWDI-342 lock order), the PUR plugin (pdi-pur-plugin-core),
-# the server's PDI core plugins zip (CWBA-689) and the helix-vfs plugin zip for vfsc:// (CWBA-758). To add a module: add
-# it here, in the collect step, and in
+# the server's PDI core plugins zip (CWBA-689), the helix-vfs plugin zip for vfsc:// (CWBA-758) and the Tray worker
+# plugin zip (pentaho-tray-plugin) for the worker that comes with the server (CWDI-330). To add a module: add it here,
+# in the collect step, and in
 # pentaho-platform's patched-libraries workflow.
 #
 # A push to helix/11.1 keeps the jars and their POMs as the artifact "server-jars". They are published to the registry
@@ -156,6 +157,19 @@ jobs:
         run: |
           .github/ci-mvn.sh -B -ntp verify -pl plugins/core/impl,plugins/core/ui,plugins/core/assemblies/plugin
 
+      # CWDI-330: the Tray worker plugin, which the server package ships for the worker that comes with the server.
+      # Its own modules and tests, against this branch's kettle-core (it uses kettle-core's log filter, CWDI-208, which
+      # the registry's may lack until this build is published). Its tests run real Metadata Injection steps, from
+      # meta-inject-plugins-impl, which no registry has for 11.1: see ci-meta-inject-for-tests.sh. The rest from the
+      # registry, as above.
+      - name: Build and test the Tray worker plugin zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          .github/ci-mvn.sh -B -ntp -pl core install -DskipTests
+          .github/ci-meta-inject-for-tests.sh
+          .github/ci-mvn.sh -B -ntp verify -pl plugins/tray/core,plugins/tray/assemblies/plugin
+
       - name: The plugin zip carries this branch's Guava
         run: |
           set -euo pipefail
@@ -204,6 +218,18 @@ jobs:
           cp "engine/pom.xml" "server-jars/kettle-engine.pom"
           cp plugins/core/assemblies/plugin/target/pdi-core-plugins-11.1.0.0-SNAPSHOT.zip server-jars/pdi-core-plugins.zip
           cp plugins/core/assemblies/plugin/pom.xml server-jars/pdi-core-plugins.pom
+          # Published by itself, so its POM names no parent the registry doesn't have.
+          cp plugins/tray/assemblies/plugin/target/pentaho-tray-plugin-11.1.0.0-SNAPSHOT.zip server-jars/pentaho-tray-plugin.zip
+          cat > server-jars/pentaho-tray-plugin.pom <<'POM'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>org.pentaho.di.plugins</groupId>
+            <artifactId>pentaho-tray-plugin</artifactId>
+            <version>11.1.0.0-SNAPSHOT</version>
+            <packaging>zip</packaging>
+          </project>
+          POM
           cp plugins/helix-vfs/assemblies/target/pdi-helix-vfs-plugin-11.1.0.0-SNAPSHOT.zip server-jars/pdi-helix-vfs-plugin.zip
           # a POM without a parent: the helix-vfs parent isn't published, and the zip has no dependencies of its own
           printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \

@@ -22,3 +22,5 @@ rebel.xml
 rebel-remote.xml
 .java-version
 plugins/avro-format/core/abc
+# .github/ci-meta-inject-for-tests.sh
+plugins/.ci-meta-inject-for-tests/
