@@ -207,6 +207,16 @@ jobs:
             echo "::error::$z carries its own Kettle; it must use the one it runs on"; exit 1
           fi
 
+      # CWBA-757: kettle-ui-swt, for plugins whose step dialogs open in the PDI designer (helix-connectors-kettle-ui
+      # builds against it). The server doesn't run it; it is published only so those builds take this branch's UI
+      # instead of the stock upload. Built and tested on this branch's kettle-core and kettle-engine.
+      - name: Build and test kettle-ui-swt on this kettle-core and kettle-engine
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          .github/ci-mvn.sh -B -ntp -pl core,engine install -DskipTests
+          xvfb-run -a .github/ci-mvn.sh -B -ntp -pl ui verify
+
       - name: Collect the jars and their POMs
         run: |
           mkdir server-jars
@@ -216,6 +226,8 @@ jobs:
           cp "core/pom.xml" "server-jars/kettle-core.pom"
           cp "engine/target/kettle-engine-11.1.0.0-SNAPSHOT.jar" "server-jars/kettle-engine.jar"
           cp "engine/pom.xml" "server-jars/kettle-engine.pom"
+          cp "ui/target/kettle-ui-swt-11.1.0.0-SNAPSHOT.jar" "server-jars/kettle-ui-swt.jar"
+          cp "ui/pom.xml" "server-jars/kettle-ui-swt.pom"
           cp plugins/core/assemblies/plugin/target/pdi-core-plugins-11.1.0.0-SNAPSHOT.zip server-jars/pdi-core-plugins.zip
           cp plugins/core/assemblies/plugin/pom.xml server-jars/pdi-core-plugins.pom
           # Published by itself, so its POM names no parent the registry doesn't have.
