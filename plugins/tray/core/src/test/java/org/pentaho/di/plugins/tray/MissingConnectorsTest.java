@@ -22,16 +22,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
+import org.junit.BeforeClass;
 import org.junit.Test;
 import org.pentaho.di.core.exception.KettleDatabaseException;
 import org.pentaho.di.core.exception.KettleException;
 import org.pentaho.di.core.exception.KettleXMLException;
+import org.pentaho.di.core.logging.KettleLogStore;
 
 /** CWBA-802: a pipeline naming a connector type the worker lacks is loaded again once the type was fetched. */
 public class MissingConnectorsTest {
 
   private final List<Object> asked = new ArrayList<>();
   private final AtomicInteger loads = new AtomicInteger();
+
+  @BeforeClass
+  public static void logs() {
+    KettleLogStore.init();
+  }
 
   @After
   public void restore() {
