@@ -281,8 +281,9 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
   }
 
   /**
-   * The step's rows go to {@code kept}, masked, until it has as many as the preview keeps (CWDI-329). Then the run is
-   * stopped, on a thread of its own: the rest isn't wanted, and a large source shouldn't hold the slot.
+   * The step's rows go to {@code kept}, masked, until it has as many as the preview keeps (CWDI-329). Then the run's
+   * inputs are stopped, on a thread of its own, and it finishes: the rest isn't wanted, and a large source shouldn't
+   * hold the slot.
    */
   private static void keep( Trans trans, String step, PreviewRows.Kept kept ) {
     java.util.concurrent.atomic.AtomicBoolean stopping = new java.util.concurrent.atomic.AtomicBoolean();
@@ -295,7 +296,9 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
         }
         try {
           if ( !kept.add( KettleRowOpener.json( rowMeta, row, RunMasks::mask ) ) && stopping.compareAndSet( false, true ) ) {
-            Thread t = new Thread( trans::stopAll, "TrayPreviewStop" );
+            // safeStop: the inputs stop and the run finishes as usual. stopAll would end it "Stopped", which Tray
+            // reports as a failed run (run_stopped), though a preview with all its rows is a success.
+            Thread t = new Thread( trans::safeStop, "TrayPreviewStop" );
             t.setDaemon( true );
             t.start();
           }

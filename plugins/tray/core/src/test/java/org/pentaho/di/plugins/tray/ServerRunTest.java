@@ -771,7 +771,9 @@ public class ServerRunTest {
     assertEquals( 5, k.rows().size() );
     assertTrue( k.full() );
     assertNull( "a stop for the cap isn't a failure", k.error() );
-    assertTrue( t.isStopped() );
+    assertFalse( "it finishes, not stopped: Tray would report a stopped run as failed", t.isStopped() );
+    assertEquals( Trans.STRING_FINISHED, t.getStatus() );
+    assertEquals( 0, t.getErrors() );
     assertNoTempFolders();
   }
 
