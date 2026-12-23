@@ -48,6 +48,7 @@ import org.pentaho.di.core.plugins.PluginFolder;
 import org.pentaho.di.core.plugins.PluginFolderInterface;
 import org.pentaho.di.core.plugins.PluginInterface;
 import org.pentaho.di.core.plugins.PluginRegistry;
+import org.pentaho.di.core.plugins.PluginTypeInterface;
 import org.pentaho.di.core.plugins.StepPluginType;
 
 /**
@@ -85,8 +86,15 @@ final class InstalledPlugins {
         bases.add( Paths.get( f.getFolder() ) );
       }
       PluginRegistry registry = PluginRegistry.getInstance();
+      // CWDI-417: plugins of every other kind too (database types, VFS, Carte servlets, the Tray plugin itself ...)
+      List<PluginInterface> others = new ArrayList<>();
+      for ( Class<? extends PluginTypeInterface> type : registry.getPluginTypes() ) {
+        if ( type != StepPluginType.class && type != JobEntryPluginType.class ) {
+          others.addAll( registry.getPlugins( type ) );
+        }
+      }
       return report( bases, registry.getPlugins( StepPluginType.class ), registry.getPlugins( JobEntryPluginType.class ),
-        warn );
+        others, warn );
     } catch ( RuntimeException | LinkageError e ) {
       warn.accept( "Tray: installed plugins not reported: " + e );
       return null;
@@ -95,6 +103,16 @@ final class InstalledPlugins {
 
   static List<Map<String, Object>> report( List<Path> baseFolders, Collection<PluginInterface> steps,
                                            Collection<PluginInterface> jobEntries, Consumer<String> warn ) {
+    return report( baseFolders, steps, jobEntries, List.of(), warn );
+  }
+
+  /**
+   * As above; {@code others} are the plugins of every other type. Their folders are reported too, without ids: only
+   * steps and job entries carry ids, for placement (CWDI-365).
+   */
+  static List<Map<String, Object>> report( List<Path> baseFolders, Collection<PluginInterface> steps,
+                                           Collection<PluginInterface> jobEntries, Collection<PluginInterface> others,
+                                           Consumer<String> warn ) {
     // folder key "<base index>/<top folder>" -> entry under construction
     Map<String, Entry> entries = new TreeMap<>();
     List<Path> bases = new ArrayList<>();
@@ -123,6 +141,7 @@ final class InstalledPlugins {
     }
     add( entries, bases, steps, true );
     add( entries, bases, jobEntries, false );
+    addFolders( entries, bases, others );
 
     List<Map<String, Object>> out = new ArrayList<>();
     for ( Entry e : entries.values() ) {
@@ -196,6 +215,27 @@ final class InstalledPlugins {
           String folder = base.relativize( dir ).getName( 0 ).toString();
           Entry e = entries.computeIfAbsent( i + "/" + folder, k -> new Entry( base, folder ) );
           ( step ? e.steps : e.jobEntries ).add( p.getIds()[ 0 ] );
+          break;
+        }
+      }
+    }
+  }
+
+  /** The folders of plugins of other types; a built-in plugin (no plugin folder) is left out. */
+  private static void addFolders( Map<String, Entry> entries, List<Path> bases, Collection<PluginInterface> plugins ) {
+    if ( plugins == null ) {
+      return;
+    }
+    for ( PluginInterface p : plugins ) {
+      Path dir = path( p.getPluginDirectory() );
+      if ( dir == null ) {
+        continue;
+      }
+      for ( int i = 0; i < bases.size(); i++ ) {
+        Path base = bases.get( i );
+        if ( dir.startsWith( base ) && !dir.equals( base ) ) {
+          String folder = base.relativize( dir ).getName( 0 ).toString();
+          entries.computeIfAbsent( i + "/" + folder, k -> new Entry( base, folder ) );
           break;
         }
       }
