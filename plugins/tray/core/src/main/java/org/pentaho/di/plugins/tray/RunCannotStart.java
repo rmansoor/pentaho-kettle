@@ -24,6 +24,8 @@ package org.pentaho.di.plugins.tray;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.pentaho.di.core.exception.KettleException;
 import org.pentaho.di.core.exception.KettleMissingPluginsException;
 import org.pentaho.di.core.exception.KettleXMLException;
@@ -50,16 +52,38 @@ public final class RunCannotStart extends KettleException {
   public static final String CANNOT_LOAD = "start_cannot_load";
   /** One or more steps failed to initialize; the worker's log says why. */
   public static final String STEPS_FAILED = "start_steps_failed";
+  /**
+   * A connection's connector type isn't on this worker (CWBA-817): its plugin is turned off or removed on the server, so
+   * the worker took the type back. {@link #types()} names the types.
+   */
+  public static final String CONNECTOR_OFF = "start_connector_off";
+
+  /** Kettle's words for a database type it has no plugin for; the id is all that is kept. */
+  private static final Pattern NO_DATABASE_TYPE =
+    Pattern.compile( "database type with plugin id \\[([A-Za-z0-9][A-Za-z0-9._-]{0,127})\\] couldn't be found" );
+  /** The ids the server's connectors get on a worker (helix-connectors-kettle). */
+  private static final Pattern CONNECTOR_TYPE = Pattern.compile( "CONNECTOR_[A-Z0-9_]{1,64}" );
 
   private static final int MAX_MESSAGE = 500;
 
   private final String reason;
   private final String plain;
+  private final List<String> types;
 
   RunCannotStart( String reason, String plain ) {
+    this( reason, plain, List.of() );
+  }
+
+  RunCannotStart( String reason, String plain, List<String> types ) {
     super( plain );
     this.reason = reason;
     this.plain = plain.length() > MAX_MESSAGE ? plain.substring( 0, MAX_MESSAGE ) + "..." : plain;
+    this.types = List.copyOf( types );
+  }
+
+  /** For {@link #CONNECTOR_OFF}: the connector types the run needs and this worker took back; else empty. */
+  public List<String> types() {
+    return types;
   }
 
   /** One of {@link #MISSING_PLUGIN}, {@link #CANNOT_LOAD} or {@link #STEPS_FAILED}. */
@@ -74,7 +98,7 @@ public final class RunCannotStart extends KettleException {
 
   /** The same, with the run's passwords hidden: called while the run's masks are still in place. */
   RunCannotStart masked() {
-    return new RunCannotStart( reason, RunMasks.mask( plain ) );
+    return new RunCannotStart( reason, RunMasks.mask( plain ), types );
   }
 
   /** Which errors of a load are the pipeline's, besides a missing plugin, which always is. */
@@ -99,10 +123,45 @@ public final class RunCannotStart extends KettleException {
         return new RunCannotStart( MISSING_PLUGIN, "this worker has no plugin " + String.join( ", ", ids ) );
       }
     }
+    RunCannotStart noType = noDatabaseType( e );
+    if ( noType != null ) {
+      return noType;
+    }
     if ( from == Load.PACKAGE || from == Load.LOCAL_FILE && e instanceof KettleXMLException ) {
       return new RunCannotStart( CANNOT_LOAD, "the pipeline couldn't be read: " + firstLine( e ) );
     }
     return e;
+  }
+
+  /**
+   * A connection whose database type has no plugin here: a connector type the worker took back (CWBA-817), or another
+   * missing database plugin. Null when the load failed for another reason.
+   */
+  static RunCannotStart noDatabaseType( Throwable e ) {
+    List<String> connectors = new ArrayList<>();
+    List<String> others = new ArrayList<>();
+    for ( Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause() ) {
+      String m = t instanceof KettleException k ? k.getSuperMessage() : t.getMessage();
+      if ( m == null ) {
+        continue;
+      }
+      Matcher found = NO_DATABASE_TYPE.matcher( m );
+      while ( found.find() ) {
+        String id = found.group( 1 );
+        List<String> into = CONNECTOR_TYPE.matcher( id ).matches() ? connectors : others;
+        if ( !into.contains( id ) ) {
+          into.add( id );
+        }
+      }
+    }
+    if ( !connectors.isEmpty() ) {
+      return new RunCannotStart( CONNECTOR_OFF, "this worker has no connector type " + String.join( ", ", connectors )
+        + ": its plugin is turned off or removed on the server", connectors );
+    }
+    if ( !others.isEmpty() ) {
+      return new RunCannotStart( MISSING_PLUGIN, "this worker has no database type " + String.join( ", ", others ) );
+    }
+    return null;
   }
 
   /** Steps or entries loaded as placeholders because their plugin isn't installed here. */

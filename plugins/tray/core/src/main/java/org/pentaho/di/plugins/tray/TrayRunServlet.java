@@ -172,6 +172,9 @@ public class TrayRunServlet extends BaseHttpServlet implements CartePluginInterf
       logError( "Tray job " + run.trayJobId + " can't start: " + e.plain() );
       Map<String, Object> answer = error( "cannot_start", e.plain() );
       answer.put( "reason", e.reason() );
+      if ( !e.types().isEmpty() ) {
+        answer.put( "types", e.types() ); // CWBA-817: the connector types, for the run's reason
+      }
       reply( response, 422, answer );
     } catch ( KettleException | RuntimeException e ) {
       logError( "Tray job " + run.trayJobId + " could not start", e );
