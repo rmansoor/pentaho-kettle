@@ -95,7 +95,8 @@ public class MissingConnectorsTest {
       MissingConnectors.load( this::loadOnceFetched, RunCannotStart.Load.LOCAL_FILE, Map.of() );
       fail();
     } catch ( RunCannotStart e ) {
-      assertEquals( RunCannotStart.MISSING_PLUGIN, e.reason() );
+      assertEquals( RunCannotStart.CONNECTOR_UNAVAILABLE, e.reason() );
+      assertEquals( List.of( "CONNECTOR_PG" ), e.types() );
       assertTrue( e.plain(), e.plain().contains( "CONNECTOR_PG (the run has no grant to fetch it with)" ) );
     }
   }
