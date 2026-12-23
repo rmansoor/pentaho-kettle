@@ -167,6 +167,12 @@ public class TrayRunServlet extends BaseHttpServlet implements CartePluginInterf
     } catch ( ServerRunPackage.Refused e ) {
       logError( "Tray job " + run.trayJobId + ": " + e.getMessage() );
       reply( response, HttpServletResponse.SC_CONFLICT, error( "package_refused", e.getMessage() ) );
+    } catch ( RunCannotStart e ) {
+      // The pipeline's own problem (CWDI-387): Tray fails the job instead of trying another worker.
+      logError( "Tray job " + run.trayJobId + " can't start: " + e.plain() );
+      Map<String, Object> answer = error( "cannot_start", e.plain() );
+      answer.put( "reason", e.reason() );
+      reply( response, 422, answer );
     } catch ( KettleException | RuntimeException e ) {
       logError( "Tray job " + run.trayJobId + " could not start", e );
       reply( response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,

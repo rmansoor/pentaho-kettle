@@ -671,8 +671,9 @@ public class ServerRunTest {
     try {
       start();
       fail( "started" );
-    } catch ( KettleException e ) {
-      assertNotNull( e.getMessage() );
+    } catch ( RunCannotStart e ) {
+      assertEquals( RunCannotStart.CANNOT_LOAD, e.reason() );
+      assertTrue( e.plain(), e.plain().startsWith( "the pipeline couldn't be read" ) );
     }
     assertNoTempFolders();
     next = pack( "transformation", "/load.ktr", Map.of( "/load.ktr", trans( "load", "", "x" ) ),
@@ -684,6 +685,56 @@ public class ServerRunTest {
       assertTrue( e.getMessage().contains( "previews" ) );
     }
     assertNoTempFolders();
+  }
+
+  // ---- CWDI-387: what can't start anywhere says so, and Tray fails the job instead of trying the next worker.
+
+  @Test
+  public void aStepWithoutItsPluginCantStart() throws Exception {
+    String missing = trans( "load", "", "x" ).replace( "<type>WriteToLog</type>", "<type>NoSuchPluginHere</type>" )
+      .replace( "<name>log</name>", "<name>log " + SECRET.replace( "&", "&amp;" ) + "</name>" )
+      .replace( "<to>log</to>", "<to>log " + SECRET.replace( "&", "&amp;" ) + "</to>" );
+    next = pack( "transformation", "/load.ktr", Map.of( "/load.ktr", missing ), Map.of() );
+    RunCannotStart e = refused();
+    assertEquals( e.plain(), RunCannotStart.MISSING_PLUGIN, e.reason() );
+    assertTrue( e.plain(), e.plain().contains( "NoSuchPluginHere" ) );
+    assertFalse( "the run's passwords are hidden", e.plain().contains( SECRET ) );
+    assertNoTempFolders();
+  }
+
+  @Test
+  public void anEntryWithoutItsPluginCantStart() throws Exception {
+    String missing = job( "<specification_method>rep_name</specification_method><transname>load</transname>"
+      + "<directory>/</directory>" ).replace( "<type>TRANS</type>", "<type>NO_SUCH_ENTRY</type>" );
+    next = pack( "job", "/main.kjb", Map.of( "/main.kjb", missing ), Map.of() );
+    RunCannotStart e = refused();
+    assertEquals( e.plain(), RunCannotStart.MISSING_PLUGIN, e.reason() );
+    assertTrue( e.plain(), e.plain().contains( "NO_SUCH_ENTRY" ) );
+    assertNoTempFolders();
+  }
+
+  @Test
+  public void aStepThatFailsToInitializeIsNamed() throws Exception {
+    // A table input without a connection fails in init.
+    String failing = trans( "load", "", "x" ).replace( "<type>WriteToLog</type>", "<type>TableInput</type><sql>select 1</sql>" )
+      .replace( "<name>log</name>", "<name>log " + SECRET.replace( "&", "&amp;" ) + "</name>" )
+      .replace( "<to>log</to>", "<to>log " + SECRET.replace( "&", "&amp;" ) + "</to>" );
+    next = pack( "transformation", "/load.ktr", Map.of( "/load.ktr", failing ), Map.of() );
+    RunCannotStart e = refused();
+    assertEquals( e.plain(), RunCannotStart.STEPS_FAILED, e.reason() );
+    assertTrue( e.plain(), e.plain().contains( "'log " ) );
+    assertFalse( "the run's passwords are hidden", e.plain().contains( SECRET ) );
+    assertNoTempFolders();
+  }
+
+  private RunCannotStart refused() throws Exception {
+    try {
+      start();
+    } catch ( RunCannotStart e ) {
+      return e;
+    }
+    fail( "started" );
+    return null;
   }
 
   @Test
