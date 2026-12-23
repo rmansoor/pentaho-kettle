@@ -1,7 +1,9 @@
 name: server-jars
 
 # Builds and tests the Kettle jars this branch patches for the Pentaho Server (CWBA-400): kettle-core (CWDI-361 staged
-# plugin changes, CWBA-741 vfsc VFS options), kettle-engine (CWDI-342 lock order), the PUR plugin (pdi-pur-plugin-core) and the server's PDI core plugins zip (CWBA-689). To add a module: add it here, in the collect step, and in
+# plugin changes, CWBA-741 vfsc VFS options), kettle-engine (CWDI-342 lock order), the PUR plugin (pdi-pur-plugin-core),
+# the server's PDI core plugins zip (CWBA-689) and the helix-vfs plugin zip for vfsc:// (CWBA-758). To add a module: add
+# it here, in the collect step, and in
 # pentaho-platform's patched-libraries workflow.
 #
 # A push to helix/11.1 keeps the jars and their POMs as the artifact "server-jars". They are published to the registry
@@ -54,11 +56,16 @@ jobs:
                 <username>${env.GITHUB_ACTOR}</username>
                 <password>${env.GITHUB_TOKEN}</password>
               </server>
+              <server>
+                <id>vfs</id>
+                <username>${env.GITHUB_ACTOR}</username>
+                <password>${env.GITHUB_TOKEN}</password>
+              </server>
             </servers>
             <mirrors>
               <mirror>
                 <id>github-packages</id>
-                <mirrorOf>*,!central,!github-packages</mirrorOf>
+                <mirrorOf>*,!central,!github-packages,!vfs</mirrorOf>
                 <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
               </mirror>
             </mirrors>
@@ -70,6 +77,11 @@ jobs:
                     <id>github-packages</id>
                     <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
                     <snapshots><enabled>true</enabled></snapshots>
+                  </repository>
+                  <repository>
+                    <id>vfs</id>
+                    <url>https://maven.pkg.github.com/rmansoor/vfs</url>
+                    <snapshots><enabled>true</enabled><updatePolicy>always</updatePolicy></snapshots>
                   </repository>
                 </repositories>
                 <pluginRepositories>
@@ -156,6 +168,31 @@ jobs:
             fi
           done
 
+      # CWBA-758: the helix-vfs plugin (vfsc://), shipped in the server zip and the PDI designer. Built and tested on
+      # the kettle-core above, as the server runs it: since #19 that kettle-core puts each step's variables into the VFS
+      # options, and the plugin must keep one file system per connection on it (#22). The storage library comes from
+      # rmansoor/vfs's public registry. The emulator tests run in the helix-vfs workflow; here only the in-memory ones.
+      - name: Build and test the helix-vfs plugin zip on this kettle-core
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          .github/ci-mvn.sh -B -ntp -pl core install -DskipTests
+          .github/ci-mvn.sh -B -ntp -f plugins/helix-vfs/pom.xml verify
+
+      - name: The helix-vfs zip keeps one file system per connection (#22) and carries no Kettle jar
+        run: |
+          set -euo pipefail
+          z=plugins/helix-vfs/assemblies/target/pdi-helix-vfs-plugin-11.1.0.0-SNAPSHOT.zip
+          unzip -Z1 "$z" > helix-vfs-zip.txt
+          grep -qx 'helix-vfs/pdi-helix-vfs-core-11.1.0.0-SNAPSHOT.jar' helix-vfs-zip.txt \
+            || { echo "::error::$z has no pdi-helix-vfs-core jar"; exit 1; }
+          unzip -p "$z" helix-vfs/pdi-helix-vfs-core-11.1.0.0-SNAPSHOT.jar > helix-vfs-core.jar
+          unzip -Z1 helix-vfs-core.jar | grep -qx 'org/pentaho/di/plugins/helixvfs/MadeFolders.class' \
+            || { echo "::error::$z is older than #22 (no MadeFolders)"; exit 1; }
+          if grep -E '/lib/kettle-(core|engine)-[^/]*\.jar$' helix-vfs-zip.txt; then
+            echo "::error::$z carries its own Kettle; it must use the one it runs on"; exit 1
+          fi
+
       - name: Collect the jars and their POMs
         run: |
           mkdir server-jars
@@ -167,6 +204,14 @@ jobs:
           cp "engine/pom.xml" "server-jars/kettle-engine.pom"
           cp plugins/core/assemblies/plugin/target/pdi-core-plugins-11.1.0.0-SNAPSHOT.zip server-jars/pdi-core-plugins.zip
           cp plugins/core/assemblies/plugin/pom.xml server-jars/pdi-core-plugins.pom
+          cp plugins/helix-vfs/assemblies/target/pdi-helix-vfs-plugin-11.1.0.0-SNAPSHOT.zip server-jars/pdi-helix-vfs-plugin.zip
+          # a POM without a parent: the helix-vfs parent isn't published, and the zip has no dependencies of its own
+          printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+            '<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">' \
+            '  <modelVersion>4.0.0</modelVersion>' '  <groupId>org.pentaho.di.plugins</groupId>' \
+            '  <artifactId>pdi-helix-vfs-plugin</artifactId>' '  <version>11.1.0.0-SNAPSHOT</version>' \
+            '  <packaging>zip</packaging>' '  <description>Helix vfsc:// plugin for PDI (CWBA-395, CWBA-741)</description>' \
+            '</project>' > server-jars/pdi-helix-vfs-plugin.pom
 
       - uses: actions/upload-artifact@v4
         with:
