@@ -118,6 +118,27 @@ public class InstalledPluginsTest {
   }
 
   @Test
+  public void foldersOfOtherPluginKindsAreReportedWithoutIds() throws Exception {
+    // CWDI-417: the Tray plugin itself, a database type and a plugin with a step and a servlet
+    Path tray = Files.createDirectories( plugins.resolve( "pentaho-tray-plugin" ) );
+    jar( tray.resolve( "pentaho-tray-plugin-core.jar" ), "11.1.0.0-SNAPSHOT" );
+    Path db = Files.createDirectories( plugins.resolve( "my-dialect/lib" ) );
+    Path both = Files.createDirectories( plugins.resolve( "both-kinds" ) );
+    List<Map<String, Object>> r = InstalledPlugins.report( List.of( plugins ), List.of( plugin( "BothStep", both ) ),
+      List.of(), List.of( plugin( "TrayLifecycle", tray ), plugin( "MYDB", db ), plugin( "BothServlet", both ),
+        plugin( "BuiltInDatabase", null ) ), warnings::add );
+    assertEquals( 3, r.size() );
+    assertEquals( "both-kinds", r.get( 0 ).get( "id" ) );
+    assertEquals( "only steps and job entries carry ids", List.of( "BothStep" ), r.get( 0 ).get( "steps" ) );
+    assertEquals( "my-dialect", r.get( 1 ).get( "id" ) );
+    assertEquals( "folder", r.get( 1 ).get( "source" ) );
+    assertEquals( "pentaho-tray-plugin", r.get( 2 ).get( "id" ) );
+    assertEquals( "11.1.0.0-SNAPSHOT", r.get( 2 ).get( "version" ) );
+    assertEquals( List.of(), r.get( 2 ).get( "steps" ) );
+    assertTrue( warnings.isEmpty() );
+  }
+
+  @Test
   public void aPluginManagerInstallWithoutLoadedStepsIsStillReported() throws Exception {
     state( "{\"plugins\":{\"secrets-manager\":{\"version\":\"0.3.0\"}}}" );
     List<Map<String, Object>> r = report( List.of(), List.of() );
