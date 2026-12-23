@@ -137,6 +137,7 @@ public class TrayRegistrationService {
     }
     try {
       RunMasks.install();
+      OutputMasks.install();
       WorkerRunKeys keys = WorkerRunKeys.loadOrCreate( file );
       snapshot.setRunKeys( keys );
       log.logBasic( "This worker takes runs of the Pentaho Server only, from " + config.getPentahoServers()
