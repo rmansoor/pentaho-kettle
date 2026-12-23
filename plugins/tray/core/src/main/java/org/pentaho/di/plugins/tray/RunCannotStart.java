@@ -164,6 +164,26 @@ public final class RunCannotStart extends KettleException {
     return null;
   }
 
+  /**
+   * Connector types this worker lacks and couldn't fetch from the run's server (CWBA-802): {@link #CONNECTOR_OFF} when
+   * the server has each one's plugin turned off or being removed, else {@link #MISSING_PLUGIN} with the reasons.
+   *
+   * @param why type to why it couldn't be had, one sentence each
+   */
+  static RunCannotStart connectorsUnavailable( List<String> types, java.util.Map<String, String> why ) {
+    boolean off = types.stream().allMatch( t -> MissingConnectors.NOT_IN_USE.equals( why.get( t ) ) );
+    if ( off ) {
+      return new RunCannotStart( CONNECTOR_OFF, "this worker has no connector type " + String.join( ", ", types )
+        + ": its plugin is turned off or removed on the server", types );
+    }
+    List<String> parts = new ArrayList<>();
+    for ( String t : types ) {
+      parts.add( t + " (" + why.getOrDefault( t, "it couldn't be fetched" ) + ")" );
+    }
+    return new RunCannotStart( MISSING_PLUGIN, "this worker has no connector type " + String.join( ", ", parts )
+      + " and couldn't fetch it from the run's server" );
+  }
+
   /** Steps or entries loaded as placeholders because their plugin isn't installed here. */
   static void checkPlugins( TransMeta meta ) throws RunCannotStart {
     if ( meta.hasMissingPlugins() ) {

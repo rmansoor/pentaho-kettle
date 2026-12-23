@@ -175,7 +175,7 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     throws TrayRunServlet.NotFoundException, KettleException {
     Repository repository = work.repository;
     TransMeta meta = work.server != null
-      ? withValues( (TransMeta) serverMain( repository ), work.parameters, work.variables )
+      ? withValues( (TransMeta) serverMain( repository, work.variables ), work.parameters, work.variables )
       : loadTrans( r, repository, work.parameters, work.variables );
     RunCannotStart.checkPlugins( meta );
     meta.setVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE, r.trayJobId );
@@ -338,25 +338,18 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     Repository repository = work.repository;
     JobMeta meta;
     if ( work.server != null ) {
-      meta = (JobMeta) serverMain( repository );
+      meta = (JobMeta) serverMain( repository, work.variables );
     } else if ( repository == null ) {
       String file = existing( r.path );
-      try {
-        meta = new JobMeta( file, null );
-      } catch ( KettleException e ) {
-        throw RunCannotStart.ofLoad( e, local( file ) );
-      }
+      meta = MissingConnectors.load( () -> new JobMeta( file, null ), local( file ), work.variables );
     } else {
       RepositoryDirectoryInterface dir = directory( repository, r.path );
       ObjectId id = repository.getJobId( name( r.path ), dir );
       if ( id == null ) {
         throw new TrayRunServlet.NotFoundException( "no job " + r.path + " in the repository" );
       }
-      try {
-        meta = repository.loadJob( id, null );
-      } catch ( KettleException e ) {
-        throw RunCannotStart.ofLoad( e, RunCannotStart.Load.REMOTE );
-      }
+      meta = MissingConnectors.load( () -> repository.loadJob( id, null ), RunCannotStart.Load.REMOTE,
+        work.variables );
     }
     RunCannotStart.checkPlugins( meta );
     String[] declared = meta.listParameters();
@@ -440,33 +433,23 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     TransMeta meta;
     if ( repository == null ) {
       String file = existing( r.path );
-      try {
-        meta = new TransMeta( file );
-      } catch ( KettleException e ) {
-        throw RunCannotStart.ofLoad( e, local( file ) );
-      }
+      meta = MissingConnectors.load( () -> new TransMeta( file ), local( file ), variables );
     } else {
       RepositoryDirectoryInterface dir = directory( repository, r.path );
       ObjectId id = repository.getTransformationID( name( r.path ), dir );
       if ( id == null ) {
         throw new TrayRunServlet.NotFoundException( "no transformation " + r.path + " in the repository" );
       }
-      try {
-        meta = repository.loadTransformation( id, null );
-      } catch ( KettleException e ) {
-        throw RunCannotStart.ofLoad( e, RunCannotStart.Load.REMOTE );
-      }
+      meta = MissingConnectors.load( () -> repository.loadTransformation( id, null ), RunCannotStart.Load.REMOTE,
+        variables );
     }
     return withValues( meta, parameters, variables );
   }
 
   /** The pipeline a run's package names: whatever keeps it from loading is the pipeline's (CWDI-387). */
-  private static Object serverMain( Repository repository ) throws KettleException {
-    try {
-      return ServerRunRepository.main( repository );
-    } catch ( KettleException e ) {
-      throw RunCannotStart.ofLoad( e, RunCannotStart.Load.PACKAGE );
-    }
+  private static Object serverMain( Repository repository, Map<String, String> runVariables ) throws KettleException {
+    return MissingConnectors.load( () -> ServerRunRepository.main( repository ), RunCannotStart.Load.PACKAGE,
+      runVariables );
   }
 
   /** Sets a transformation's parameters and variables. */
