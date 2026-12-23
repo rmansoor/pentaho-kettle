@@ -211,4 +211,45 @@ public class WorkerRunKeysTest {
     verify( log ).logError( contains( "can't take runs of the Pentaho Server" ) );
     verify( log, never() ).logBasic( ArgumentMatchers.anyString() );
   }
+
+  /** CWDI-330: the installation makes the keys first and gets only their fingerprint; existing keys stay. */
+  @Test
+  public void initPrintsOnlyTheFingerprintAndKeepsExistingKeys() throws Exception {
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    java.io.ByteArrayOutputStream err = new java.io.ByteArrayOutputStream();
+    assertEquals( 0, WorkerRunKeys.init( file, new java.io.PrintStream( out, true ), new java.io.PrintStream( err ) ) );
+    String printed = out.toString( StandardCharsets.UTF_8 ).trim();
+    WorkerRunKeys made = WorkerRunKeys.loadOrCreate( file );
+    assertEquals( made.fingerprint(), printed );
+    assertTrue( printed.matches( "([0-9a-f]{4} ){7}[0-9a-f]{4}" ) );
+    assertEquals( "rw-------", PosixFilePermissions.toString( Files.getPosixFilePermissions( file ) ) );
+
+    out.reset();
+    assertEquals( 0, WorkerRunKeys.init( file, new java.io.PrintStream( out, true ), new java.io.PrintStream( err ) ) );
+    assertEquals( printed, out.toString( StandardCharsets.UTF_8 ).trim() );
+    assertEquals( made.publicKeys(), WorkerRunKeys.loadOrCreate( file ).publicKeys() );
+    assertEquals( "", err.toString( StandardCharsets.UTF_8 ) );
+  }
+
+  @Test
+  public void initRefusesAFileThatIsntKeysAndShowsNothingOfIt() throws Exception {
+    Files.createDirectories( file.getParent() );
+    Files.write( file, "{\"enc\":\"not-a-key-1234\"}".getBytes( StandardCharsets.UTF_8 ) );
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    java.io.ByteArrayOutputStream err = new java.io.ByteArrayOutputStream();
+    assertEquals( 1, WorkerRunKeys.init( file, new java.io.PrintStream( out ), new java.io.PrintStream( err, true ) ) );
+    assertEquals( "", out.toString( StandardCharsets.UTF_8 ) );
+    assertFalse( err.toString( StandardCharsets.UTF_8 ).contains( "not-a-key-1234" ) );
+    assertEquals( "{\"enc\":\"not-a-key-1234\"}", Files.readString( file ) );
+  }
+
+  @Test
+  public void initWantsOneValidWorkerId() {
+    java.io.ByteArrayOutputStream err = new java.io.ByteArrayOutputStream();
+    java.io.PrintStream e = new java.io.PrintStream( err, true );
+    assertEquals( 2, WorkerRunKeys.init( new String[ 0 ], System.out, e ) );
+    assertEquals( 2, WorkerRunKeys.init( new String[] { "../escape" }, System.out, e ) );
+    assertEquals( 2, WorkerRunKeys.init( new String[] { "a", "b" }, System.out, e ) );
+    assertTrue( err.toString( StandardCharsets.UTF_8 ).contains( "Usage" ) );
+  }
 }

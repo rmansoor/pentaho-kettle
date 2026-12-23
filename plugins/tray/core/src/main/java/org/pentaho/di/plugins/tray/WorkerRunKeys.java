@@ -105,6 +105,36 @@ public final class WorkerRunKeys {
     }
   }
 
+  /**
+   * CWDI-330: makes the keys of a worker installed with the Pentaho Server before its first start, and prints their
+   * fingerprint, which the installation writes into Tray's {@code tray.bundled-worker.fingerprint}, so Tray approves
+   * exactly these keys once by itself. Run it with the worker's KETTLE_HOME and classpath:
+   * {@code java -cp <worker classpath> org.pentaho.di.plugins.tray.WorkerRunKeys <worker id>}.
+   * Keys that exist are kept and their fingerprint printed. Only the fingerprint goes to standard output; the keys
+   * stay in the owner-only file. Exit code 0, 1 when the keys can't be read or made, 2 when the arguments are wrong.
+   */
+  public static void main( String[] args ) {
+    System.exit( init( args, System.out, System.err ) );
+  }
+
+  static int init( String[] args, java.io.PrintStream out, java.io.PrintStream err ) {
+    if ( args.length != 1 || !TrayConfig.WORKER_ID.matcher( args[ 0 ] ).matches() ) {
+      err.println( "Usage: WorkerRunKeys <worker id>  (letters, digits, '.', '_' and '-', at most 128)" );
+      return 2;
+    }
+    return init( fileInKettleHome( args[ 0 ] ), out, err );
+  }
+
+  static int init( Path file, java.io.PrintStream out, java.io.PrintStream err ) {
+    try {
+      out.println( loadOrCreate( file ).fingerprint() );
+      return 0;
+    } catch ( IOException e ) {
+      err.println( "The worker's keys in " + file + " can't be used: " + e.getMessage() );
+      return 1;
+    }
+  }
+
   /** For tests: the contract's example worker. */
   static WorkerRunKeys of( JsonNode enc, JsonNode sig ) throws GeneralSecurityException {
     return new WorkerRunKeys( pair( enc ), pair( sig ) );
