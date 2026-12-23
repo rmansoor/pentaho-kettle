@@ -57,6 +57,19 @@
       <version>${helix-vfs-lib.version}</version>
     </dependency>
 
+    <!-- CWBA-741: a worker run reaches the server's VFS connections through its run grant; only the grants
+         package is used, so the manifest and connector parts' own libraries stay out -->
+    <dependency>
+      <groupId>org.pentaho.helix</groupId>
+      <artifactId>helix-plugin-core</artifactId>
+      <version>${helix-plugin-core.version}</version>
+      <exclusions>
+        <exclusion><groupId>org.yaml</groupId><artifactId>snakeyaml</artifactId></exclusion>
+        <exclusion><groupId>com.networknt</groupId><artifactId>json-schema-validator</artifactId></exclusion>
+        <exclusion><groupId>com.fasterxml.jackson.core</groupId><artifactId>*</artifactId></exclusion>
+      </exclusions>
+    </dependency>
+
     <!-- from PDI -->
     <dependency>
       <groupId>org.apache.commons</groupId>
