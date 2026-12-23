@@ -211,7 +211,15 @@ public class BaseStepMeta implements Cloneable, StepAttributesInterface {
   @Deprecated
   public void getFields( RowMetaInterface inputRowMeta, String name, RowMetaInterface[] info,
                          StepMeta nextStep, VariableSpace space ) throws KettleStepException {
-    getFields( DefaultBowl.getInstance(), inputRowMeta, name, info, nextStep, space );
+    // reached when the step doesn't override this, or calls super: the Bowl variant mustn't forward back (CWDI-399)
+    boolean entered = LegacyGetFields.enter();
+    try {
+      getFields( DefaultBowl.getInstance(), inputRowMeta, name, info, nextStep, space );
+    } finally {
+      if ( entered ) {
+        LegacyGetFields.leave();
+      }
+    }
   }
 
   /**
@@ -230,7 +238,14 @@ public class BaseStepMeta implements Cloneable, StepAttributesInterface {
   @Deprecated
   public void getFields( Bowl bowl, RowMetaInterface inputRowMeta, String name, RowMetaInterface[] info,
                          StepMeta nextStep, VariableSpace space ) throws KettleStepException {
-    // Default: no values are added to the row in the step
+    // Default: no values are added to the row in the step, unless the step declares them the older way (CWDI-399)
+    if ( LegacyGetFields.of( getClass() ).forwardsTo5() && LegacyGetFields.enter() ) {
+      try {
+        getFields( inputRowMeta, name, info, nextStep, space );
+      } finally {
+        LegacyGetFields.leave();
+      }
+    }
   }
 
   /**
@@ -252,7 +267,15 @@ public class BaseStepMeta implements Cloneable, StepAttributesInterface {
   public void getFields( RowMetaInterface inputRowMeta, String name, RowMetaInterface[] info,
                          StepMeta nextStep, VariableSpace space, Repository repository, IMetaStore metaStore )
     throws KettleStepException {
-    getFields( DefaultBowl.getInstance(), inputRowMeta, name, info, nextStep, space, repository, metaStore );
+    // reached when the step doesn't override this, or calls super: the Bowl variant mustn't forward back (CWDI-399)
+    boolean entered = LegacyGetFields.enter();
+    try {
+      getFields( DefaultBowl.getInstance(), inputRowMeta, name, info, nextStep, space, repository, metaStore );
+    } finally {
+      if ( entered ) {
+        LegacyGetFields.leave();
+      }
+    }
   }
 
   /**
@@ -271,7 +294,92 @@ public class BaseStepMeta implements Cloneable, StepAttributesInterface {
   public void getFields( Bowl bowl, RowMetaInterface inputRowMeta, String name, RowMetaInterface[] info,
                          StepMeta nextStep, VariableSpace space, Repository repository, IMetaStore metaStore )
     throws KettleStepException {
-    // Default: no values are added to the row in the step
+    // Default: no values are added to the row in the step, unless the step declares them the older way (CWDI-399).
+    // Transformations ask with a Bowl; a step written for Kettle before 11.1 overrides only an older variant.
+    LegacyGetFields legacy = LegacyGetFields.of( getClass() );
+    if ( ( legacy.forwardsTo7() || legacy.forwardsTo5() ) && LegacyGetFields.enter() ) {
+      try {
+        if ( legacy.forwardsTo7() ) {
+          getFields( inputRowMeta, name, info, nextStep, space, repository, metaStore );
+        } else {
+          getFields( inputRowMeta, name, info, nextStep, space );
+        }
+      } finally {
+        LegacyGetFields.leave();
+      }
+    }
+  }
+
+  /**
+   * CWDI-399: which older getFields variant a step class overrides, so the Bowl variants can forward to it. Worked out
+   * once per class. A step that overrides a Bowl variant itself is never forwarded. The thread-local guard stops the
+   * loop when an older override calls super.getFields(...), which comes back to the Bowl variant: there it adds
+   * nothing, as before.
+   */
+  static final class LegacyGetFields {
+    private static final Class<?>[] P5 = { RowMetaInterface.class, String.class, RowMetaInterface[].class,
+      StepMeta.class, VariableSpace.class };
+    private static final Class<?>[] P7 = { RowMetaInterface.class, String.class, RowMetaInterface[].class,
+      StepMeta.class, VariableSpace.class, Repository.class, IMetaStore.class };
+    private static final Class<?>[] B6 = { Bowl.class, RowMetaInterface.class, String.class,
+      RowMetaInterface[].class, StepMeta.class, VariableSpace.class };
+    private static final Class<?>[] B8 = { Bowl.class, RowMetaInterface.class, String.class,
+      RowMetaInterface[].class, StepMeta.class, VariableSpace.class, Repository.class, IMetaStore.class };
+
+    private static final ClassValue<LegacyGetFields> CACHE = new ClassValue<LegacyGetFields>() {
+      @Override
+      protected LegacyGetFields computeValue( Class<?> type ) {
+        return new LegacyGetFields( overrides( type, P5 ), overrides( type, P7 ), overrides( type, B6 ),
+          overrides( type, B8 ) );
+      }
+    };
+    private static final ThreadLocal<Boolean> FORWARDING = new ThreadLocal<>();
+
+    private final boolean old5;
+    private final boolean old7;
+    private final boolean bowl6;
+    private final boolean bowl8;
+
+    private LegacyGetFields( boolean old5, boolean old7, boolean bowl6, boolean bowl8 ) {
+      this.old5 = old5;
+      this.old7 = old7;
+      this.bowl6 = bowl6;
+      this.bowl8 = bowl8;
+    }
+
+    static LegacyGetFields of( Class<?> type ) {
+      return CACHE.get( type );
+    }
+
+    /** The 8-argument Bowl variant forwards to the older 7-argument one. */
+    boolean forwardsTo7() {
+      return old7 && !bowl8;
+    }
+
+    /** A Bowl variant forwards to the older 5-argument one (the 8-argument one only when there is no 7). */
+    boolean forwardsTo5() {
+      return old5 && !bowl6 && !bowl8;
+    }
+
+    static boolean enter() {
+      if ( Boolean.TRUE.equals( FORWARDING.get() ) ) {
+        return false;
+      }
+      FORWARDING.set( Boolean.TRUE );
+      return true;
+    }
+
+    static void leave() {
+      FORWARDING.remove();
+    }
+
+    private static boolean overrides( Class<?> type, Class<?>[] params ) {
+      try {
+        return type.getMethod( "getFields", params ).getDeclaringClass() != BaseStepMeta.class;
+      } catch ( NoSuchMethodException | SecurityException | LinkageError e ) {
+        return false;
+      }
+    }
   }
 
   /**
