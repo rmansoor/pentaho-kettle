@@ -71,4 +71,34 @@ public class RunCannotStartTest {
   public void theMessageIsShort() {
     assertTrue( new RunCannotStart( RunCannotStart.CANNOT_LOAD, "x".repeat( 2000 ) ).plain().length() <= 503 );
   }
+
+  /** CWBA-817: the worker took the connector type back because its plugin is off on the server; the run says so. */
+  @Test
+  public void aConnectorTypeTheWorkerTookBackIsNamed() {
+    KettleException load = new KettleXMLException( "Unable to read the transformation",
+      new KettleException( "Unable to load database connection info from XML node",
+        new org.pentaho.di.core.exception.KettleDatabaseException(
+          "database type with plugin id [CONNECTOR_POSTGRESQL] couldn't be found!" ) ) );
+    for ( RunCannotStart.Load from : RunCannotStart.Load.values() ) {
+      KettleException e = RunCannotStart.ofLoad( load, from );
+      assertTrue( from.name(), e instanceof RunCannotStart );
+      RunCannotStart c = (RunCannotStart) e;
+      assertEquals( RunCannotStart.CONNECTOR_OFF, c.reason() );
+      assertEquals( java.util.List.of( "CONNECTOR_POSTGRESQL" ), c.types() );
+      assertEquals( "this worker has no connector type CONNECTOR_POSTGRESQL: its plugin is turned off or removed on the server",
+        c.plain() );
+      assertEquals( c.types(), c.masked().types() );
+    }
+  }
+
+  @Test
+  public void anotherMissingDatabaseTypeIsAMissingPlugin() {
+    KettleException load = new KettleException( "Unable to load",
+      new org.pentaho.di.core.exception.KettleDatabaseException(
+        "database type with plugin id [SOMEDB] couldn't be found!" ) );
+    RunCannotStart c = (RunCannotStart) RunCannotStart.ofLoad( load, RunCannotStart.Load.REMOTE );
+    assertEquals( RunCannotStart.MISSING_PLUGIN, c.reason() );
+    assertEquals( "this worker has no database type SOMEDB", c.plain() );
+    assertTrue( c.types().isEmpty() );
+  }
 }
