@@ -176,6 +176,14 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
       ? withValues( (TransMeta) ServerRunRepository.main( repository ), work.parameters, work.variables )
       : loadTrans( r, repository, work.parameters, work.variables );
     meta.setVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE, r.trayJobId );
+    // CWDI-329: a preview runs only its step and what feeds it, and keeps that step's rows for Tray.
+    ServerRunPackage.Preview preview = work.server == null ? null : work.server.content.preview();
+    PreviewRows.Kept kept = null;
+    if ( preview != null ) {
+      upstreamOnly( meta, preview.step() );
+      kept = new PreviewRows.Kept( KettleRowOpener.fields( meta.getStepFields( preview.step() ) ), preview.rows() );
+    }
+    final PreviewRows.Kept rows = kept;
 
     TransExecutionConfiguration config = new TransExecutionConfiguration();
     config.setLogLevel( logLevel );
@@ -186,6 +194,10 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
       trans.addTransListener( new TransAdapter() {
         @Override
         public void transFinished( Trans t ) {
+          if ( rows != null ) {
+            PreviewRows.ended( r.trayJobId, rows, t.getErrors() > 0 && !t.isStopped()
+              ? "the transformation failed with " + t.getErrors() + " error(s); the worker's log says why" : null );
+          }
           work.server.ended();
         }
       } );
@@ -196,6 +208,10 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
       transformations.addTransformation( meta.getName(), carteId, trans, new TransConfiguration( meta, config ) );
       trans.setContainerObjectId( carteId );
       trans.prepareExecution( null );
+      if ( rows != null ) {
+        keep( trans, preview.step(), rows );
+        PreviewRows.collect( r.trayJobId, rows );
+      }
       // Live events to Tray (CWDI-209): attached once the steps exist, before they start.
       RunEventPusher pusher = pusherFactory.create( r.trayJobId, carteId );
       RunEventAttacher.Detach events = pusher == null ? null : RunEventAttacher.attach( trans, pusher );
@@ -208,12 +224,70 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
         if ( events != null ) {
           events.detach();
         }
+        if ( rows != null ) {
+          PreviewRows.ended( r.trayJobId, rows, "the transformation didn't start" );
+        }
         throw e;
       }
     } finally {
       RunEnds.started( carteId, 0 );
     }
     return new TrayRunServlet.Started( carteId, meta.getName() );
+  }
+
+  /**
+   * For a preview (CWDI-329): keeps only the step and the steps that feed it, directly or not, so nothing downstream
+   * runs: no writes to tables or files after the previewed step. As the Pentaho Server does for its own previews.
+   *
+   * @throws TrayRunServlet.NotFoundException when the transformation has no such step
+   */
+  static void upstreamOnly( TransMeta meta, String stepName ) throws TrayRunServlet.NotFoundException {
+    org.pentaho.di.trans.step.StepMeta target = meta.findStep( stepName );
+    if ( target == null ) {
+      throw new TrayRunServlet.NotFoundException( "no step '" + stepName + "' to preview in " + meta.getName() );
+    }
+    java.util.Set<org.pentaho.di.trans.step.StepMeta> keep = new java.util.HashSet<>();
+    java.util.Deque<org.pentaho.di.trans.step.StepMeta> todo = new java.util.ArrayDeque<>( java.util.List.of( target ) );
+    while ( !todo.isEmpty() ) {
+      org.pentaho.di.trans.step.StepMeta s = todo.pop();
+      if ( keep.add( s ) ) {
+        todo.addAll( meta.findPreviousSteps( s, true ) );
+      }
+    }
+    for ( int i = meta.nrTransHops() - 1; i >= 0; i-- ) {
+      org.pentaho.di.trans.TransHopMeta h = meta.getTransHop( i );
+      if ( !keep.contains( h.getFromStep() ) || !keep.contains( h.getToStep() ) ) {
+        meta.removeTransHop( i );
+      }
+    }
+    for ( int i = meta.nrSteps() - 1; i >= 0; i-- ) {
+      if ( !keep.contains( meta.getStep( i ) ) ) {
+        meta.removeStep( i );
+      }
+    }
+  }
+
+  /** The step's rows go to {@code kept}, masked, until it has as many as the preview wants (CWDI-329). */
+  private static void keep( Trans trans, String step, PreviewRows.Kept kept ) {
+    org.pentaho.di.trans.step.RowAdapter listener = new org.pentaho.di.trans.step.RowAdapter() {
+      @Override
+      public void rowWrittenEvent( org.pentaho.di.core.row.RowMetaInterface rowMeta, Object[] row )
+        throws org.pentaho.di.core.exception.KettleStepException {
+        if ( kept.full() ) {
+          return;
+        }
+        try {
+          kept.add( KettleRowOpener.json( rowMeta, row, RunMasks::mask ) );
+        } catch ( org.pentaho.di.core.exception.KettleValueException
+                  | com.fasterxml.jackson.core.JsonProcessingException e ) {
+          throw new org.pentaho.di.core.exception.KettleStepException(
+            "Tray preview: a value of step '" + step + "' can't be sent", e );
+        }
+      }
+    };
+    for ( org.pentaho.di.trans.step.StepInterface copy : trans.findStepInterfaces( step ) ) {
+      copy.addRowListener( listener );
+    }
   }
 
   private TrayRunServlet.Started startJob( TrayRunRequest r, Work work, LogLevel logLevel, String carteId,

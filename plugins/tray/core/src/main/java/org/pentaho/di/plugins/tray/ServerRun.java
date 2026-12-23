@@ -66,8 +66,18 @@ final class ServerRun {
 
   static ServerRun prepare( ServerRunPackage content, Path tempParent, LogChannelInterface log )
     throws ServerRunPackage.Refused, KettleException {
-    if ( content.preview() != null ) {
-      throw new ServerRunPackage.Refused( "this worker doesn't run previews yet" );
+    ServerRunPackage.Preview preview = content.preview();
+    if ( preview != null ) {
+      // CWDI-329: a preview is of one step of a transformation, for a few rows.
+      if ( !"transformation".equals( content.kind() ) ) {
+        throw new ServerRunPackage.Refused( "a preview is of a transformation's step" );
+      }
+      if ( preview.step() == null || preview.step().isBlank() || preview.step().length() > 255 ) {
+        throw new ServerRunPackage.Refused( "the preview names no step" );
+      }
+      if ( preview.rows() < 1 || preview.rows() > PreviewRows.MAX_ROWS ) {
+        throw new ServerRunPackage.Refused( "a preview asks for 1 to " + PreviewRows.MAX_ROWS + " rows" );
+      }
     }
     if ( !RunMasks.isInstalled() ) {
       throw new ServerRunPackage.Refused( "passwords can't be hidden in this worker's log: something else on it has "

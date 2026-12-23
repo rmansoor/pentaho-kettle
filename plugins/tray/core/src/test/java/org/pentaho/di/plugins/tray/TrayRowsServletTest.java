@@ -25,6 +25,7 @@ package org.pentaho.di.plugins.tray;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -87,6 +88,7 @@ public class TrayRowsServletTest {
   @Before
   public void reset() {
     RunGate.reset();
+    PreviewRows.clear();
   }
 
   private final TrayRowsServlet.Opener fake = ( request, step, feed ) -> {
@@ -342,5 +344,91 @@ public class TrayRowsServletTest {
     } finally {
       RunGate.reset();
     }
+  }
+
+  // ---- CWDI-329: the rows a preview of the Pentaho Server kept, handed over once.
+
+  private static final String JOB = "5d2e8a10-3c4b-4f6e-9a1b-2c3d4e5f6a7b";
+
+  private static String kept( long maxSeconds ) {
+    return "{\"trayJobId\":\"" + JOB + "\",\"kept\":true,\"maxBytes\":100000,\"maxSeconds\":" + maxSeconds + "}";
+  }
+
+  private static PreviewRows.Kept keptRows( int cap, String... rows ) {
+    PreviewRows.Kept k = new PreviewRows.Kept( List.of( Map.of( "name", "id", "type", "Integer", "length", 9,
+      "precision", 0 ) ), cap );
+    for ( String r : rows ) {
+      k.add( r );
+    }
+    PreviewRows.collect( JOB, k );
+    return k;
+  }
+
+  @Test
+  public void keptRowsAreHandedOverOnceAndNothingIsOpened() throws Exception {
+    PreviewRows.Kept k = keptRows( 2, "[1]", "[2]", "[3]" );
+    PreviewRows.ended( JOB, k, null );
+    List<JsonNode> lines = signedCall( kept( 60 ) );
+    assertEquals( 200, status );
+    assertEquals( 4, lines.size() );
+    assertEquals( "id", lines.get( 0 ).get( "fields" ).get( 0 ).get( "name" ).asText() );
+    assertEquals( "[1]", lines.get( 1 ).toString() );
+    JsonNode end = last( lines );
+    assertEquals( 2, end.get( "rows" ).asInt() );
+    assertEquals( "the preview's row count", "maxRows", end.get( "stoppedBy" ).asText() );
+    assertTrue( end.get( "truncated" ).asBoolean() );
+    assertNull( "a kept read loads and runs nothing", seen.get() );
+
+    signedCall( kept( 60 ) );
+    assertEquals( "read once", 404, status );
+    assertTrue( answer, answer.contains( TrayRowsServlet.NO_ROWS ) );
+  }
+
+  @Test
+  public void everyJobWithoutRowsGetsTheSameAnswer() throws Exception {
+    signedCall( kept( 60 ) );
+    assertEquals( 404, status );
+    String none = answer;
+    keptRows( 5, "[1]" );
+    signedCall( kept( 60 ).replace( JOB, "00000000-0000-4000-8000-000000000000" ) );
+    assertEquals( 404, status );
+    assertEquals( none, answer );
+  }
+
+  @Test
+  public void onlyASignedCallGetsThem() throws Exception {
+    PreviewRows.Kept k = keptRows( 5, "[1]" );
+    PreviewRows.ended( JOB, k, null );
+    call( kept( 60 ), null );
+    assertTrue( String.valueOf( status ), status == 401 || status == 403 );
+    call( kept( 60 ), sign( kept( 59 ) ) );
+    assertTrue( String.valueOf( status ), status == 401 || status == 403 );
+    assertSame( "still kept for Tray", k, PreviewRows.find( JOB ) );
+    https = false;
+    signedCall( kept( 60 ) );
+    assertEquals( "over plain http only with log_allow_http", 403, status );
+    assertSame( k, PreviewRows.find( JOB ) );
+  }
+
+  @Test
+  public void aRunStillGoingIsWaitedForUntilMaxSeconds() throws Exception {
+    keptRows( 5, "[1]" );
+    List<JsonNode> lines = signedCall( kept( 1 ) );
+    assertEquals( 200, status );
+    assertEquals( "maxSeconds", last( lines ).get( "stoppedBy" ).asText() );
+    assertEquals( 1, last( lines ).get( "rows" ).asInt() );
+    assertNull( "freed", PreviewRows.find( JOB ) );
+  }
+
+  @Test
+  public void theRunsErrorIsPassedOnAndACallerThatGoesAwayStillFreesThem() throws Exception {
+    PreviewRows.Kept k = keptRows( 5, "[1]" );
+    PreviewRows.ended( JOB, k, "the transformation failed with 1 error(s); the worker's log says why" );
+    assertTrue( last( signedCall( kept( 60 ) ) ).get( "error" ).asText().contains( "failed" ) );
+
+    PreviewRows.ended( JOB, keptRows( 5, "[1]" ), null );
+    failWrites = true;
+    call( kept( 60 ), sign( kept( 60 ) ) );
+    assertNull( PreviewRows.find( JOB ) );
   }
 }

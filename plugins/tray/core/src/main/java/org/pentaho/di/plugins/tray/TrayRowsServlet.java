@@ -160,6 +160,10 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
     Limits limits;
     try {
       JsonNode body = JSON.readTree( raw );
+      if ( body != null && body.path( "kept" ).asBoolean( false ) ) {
+        kept( body, response ); // CWDI-329: loads and runs nothing
+        return;
+      }
       run = TrayRunRequest.parse( body );
       if ( run.kind != TrayRunRequest.Kind.TRANS ) {
         throw new IllegalArgumentException( "kind must be trans: only a transformation's step has rows" );
@@ -208,6 +212,98 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
       }
     } finally {
       ACTIVE.decrementAndGet();
+    }
+  }
+
+  /** The same answer for every job without rows here, so a caller can't tell which jobs exist. */
+  static final String NO_ROWS = "this worker has no kept rows for that job";
+
+  /**
+   * The rows a preview of the Pentaho Server kept (CWDI-329), handed over once: waits until the run ended or
+   * {@code maxSeconds} passed, then sends what there is and frees it, even if the caller goes away.
+   */
+  private void kept( JsonNode body, HttpServletResponse response ) throws IOException {
+    String trayJobId = body.path( "trayJobId" ).isTextual() ? body.path( "trayJobId" ).asText() : "";
+    long maxBytes;
+    long maxSeconds;
+    try {
+      if ( trayJobId.isEmpty() || trayJobId.length() > 64 ) {
+        throw new IllegalArgumentException( "trayJobId is required" );
+      }
+      maxBytes = limit( body, "maxBytes", MAX_BYTES );
+      maxSeconds = limit( body, "maxSeconds", MAX_SECONDS );
+    } catch ( IllegalArgumentException e ) {
+      badRequest( response, e.getMessage() );
+      return;
+    }
+    if ( !RunGate.enter() ) {
+      TrayCallGuard.reply( response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+        TrayCallGuard.error( "shutting_down", "this worker is shutting down and takes no new work" ) );
+      return;
+    }
+    PreviewRows.Kept k;
+    try {
+      k = PreviewRows.find( trayJobId );
+    } finally {
+      RunGate.leave();
+    }
+    if ( k == null ) {
+      TrayCallGuard.reply( response, HttpServletResponse.SC_NOT_FOUND, TrayCallGuard.error( "not_found", NO_ROWS ) );
+      return;
+    }
+    ACTIVE.incrementAndGet();
+    try {
+      boolean ended;
+      try {
+        ended = k.awaitEnd( maxSeconds * 1000 );
+      } catch ( InterruptedException e ) {
+        Thread.currentThread().interrupt();
+        return;
+      }
+      if ( !PreviewRows.take( trayJobId, k ) ) { // another read had them, or they were freed meanwhile
+        TrayCallGuard.reply( response, HttpServletResponse.SC_NOT_FOUND, TrayCallGuard.error( "not_found", NO_ROWS ) );
+        return;
+      }
+      sendKept( trayJobId, k, ended, maxBytes, response );
+    } finally {
+      ACTIVE.decrementAndGet();
+    }
+  }
+
+  private void sendKept( String trayJobId, PreviewRows.Kept k, boolean ended, long maxBytes,
+                         HttpServletResponse response ) {
+    long rows = 0;
+    String stoppedBy = ended ? ( k.full() ? "maxRows" : null ) : "maxSeconds";
+    try {
+      response.setStatus( HttpServletResponse.SC_OK );
+      response.setContentType( "application/x-ndjson" );
+      response.setCharacterEncoding( "UTF-8" );
+      OutputStream out = response.getOutputStream();
+      write( out, JSON.writeValueAsString( Map.of( "fields", k.fields ) ) );
+      long bytes = 0;
+      for ( String json : k.rows() ) {
+        byte[] line = ( json + "\n" ).getBytes( StandardCharsets.UTF_8 );
+        if ( bytes + line.length > maxBytes ) {
+          stoppedBy = "maxBytes";
+          break;
+        }
+        out.write( line );
+        bytes += line.length;
+        rows++;
+      }
+      Map<String, Object> end = new LinkedHashMap<>();
+      end.put( "end", true );
+      end.put( "rows", rows );
+      end.put( "truncated", stoppedBy != null );
+      end.put( "stoppedBy", stoppedBy );
+      end.put( "error", ended ? k.error() : null );
+      write( out, JSON.writeValueAsString( end ) );
+      out.flush();
+      logBasic( "Tray preview " + trayJobId + ": " + rows + " kept rows sent"
+        + ( stoppedBy == null ? "" : ", stopped by " + stoppedBy ) );
+    } catch ( IOException e ) {
+      // The caller went away; the rows are freed all the same, since Tray doesn't come back for a part.
+      logBasic( "Tray preview " + trayJobId + ": the caller went away after " + rows + " rows" );
     }
   }
 

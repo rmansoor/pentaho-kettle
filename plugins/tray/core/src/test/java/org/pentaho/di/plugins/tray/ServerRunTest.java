@@ -675,15 +675,64 @@ public class ServerRunTest {
       assertNotNull( e.getMessage() );
     }
     assertNoTempFolders();
+    // A preview that isn't of a transformation's step, for 1 to 1000 rows, is refused before anything (CWDI-329).
+    for ( Object[] bad : new Object[][] {
+      { "transformation", Map.of( "step", "", "rows", 10 ), "names no step" },
+      { "transformation", Map.of( "step", "log", "rows", 0 ), "rows" },
+      { "transformation", Map.of( "step", "log", "rows", 1001 ), "rows" },
+      { "job", Map.of( "step", "log", "rows", 10 ), "transformation" } } ) {
+      next = pack( (String) bad[ 0 ], "/load.ktr", Map.of( "/load.ktr", trans( "load", "", "x" ) ),
+        Map.of( "preview", bad[ 1 ] ) );
+      try {
+        start();
+        fail( "started" );
+      } catch ( ServerRunPackage.Refused e ) {
+        assertTrue( e.getMessage(), e.getMessage().contains( (String) bad[ 2 ] ) );
+      }
+      assertNoTempFolders();
+    }
+    // A step that isn't there: nothing is kept or left behind.
     next = pack( "transformation", "/load.ktr", Map.of( "/load.ktr", trans( "load", "", "x" ) ),
-      Map.of( "preview", Map.of( "step", "log", "rows", 10 ) ) );
+      Map.of( "preview", Map.of( "step", "nowhere", "rows", 10 ) ) );
     try {
       start();
       fail( "started" );
-    } catch ( ServerRunPackage.Refused e ) {
-      assertTrue( e.getMessage().contains( "previews" ) );
+    } catch ( TrayRunServlet.NotFoundException e ) {
+      assertTrue( e.getMessage(), e.getMessage().contains( "nowhere" ) );
     }
+    assertNull( PreviewRows.find( JOB_ID ) );
     assertNoTempFolders();
+  }
+
+  private static final String JOB_ID = "6f1c2d7e-0001-4a1b-8c2d-000000000001";
+
+  @Test
+  public void aPreviewRunsOnlyUpToItsStepAndKeepsItsRowsMaskedAndCapped() throws Exception {
+    PreviewRows.clear();
+    String five = trans( "load", "", "a=x${A}y", "b=${B}" ).replace( "<limit>1</limit>", "<limit>5</limit>" );
+    next = pack( "transformation", "/load.ktr", Map.of( "/load.ktr", five ),
+      Map.of( "variables", Map.of( "A", SECRET, "B", TOKEN ), "preview", Map.of( "step", "vars", "rows", 3 ) ) );
+    Trans t = runTrans();
+    assertEquals( log( t.getLogChannelId() ), 0, t.getErrors() );
+    assertNull( "the step after the preview's isn't there, so it never ran", t.findRunThread( "log" ) );
+    assertEquals( 2, t.getTransMeta().nrSteps() );
+
+    PreviewRows.Kept k = PreviewRows.find( JOB_ID );
+    assertNotNull( k );
+    assertTrue( k.awaitEnd( 10_000 ) );
+    assertEquals( List.of( "f0", "f1" ), k.fields.stream().map( f -> f.get( "name" ) ).toList() );
+    List<String> rows = k.rows();
+    assertEquals( "capped at the preview's 3", 3, rows.size() );
+    assertTrue( k.full() );
+    for ( String row : rows ) {
+      assertEquals( "[\"a=x***y\",\"b=***\"]", row );
+      assertFalse( row.contains( SECRET ) );
+      assertFalse( row.contains( TOKEN ) );
+    }
+    assertNull( k.error() );
+    assertNoTempFolders();
+    assertTrue( "handed over once", PreviewRows.take( JOB_ID, k ) );
+    assertNull( PreviewRows.find( JOB_ID ) );
   }
 
   @Test

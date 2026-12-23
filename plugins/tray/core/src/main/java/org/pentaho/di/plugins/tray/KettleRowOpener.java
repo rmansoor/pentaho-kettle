@@ -160,12 +160,19 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
    * string), dates and timestamps ISO-8601 instants, binary Base64, anything else its text.
    */
   static String json( RowMetaInterface rowMeta, Object[] row ) throws KettleValueException, JsonProcessingException {
+    return json( rowMeta, row, java.util.function.UnaryOperator.identity() );
+  }
+
+  /** As {@link #json(RowMetaInterface, Object[])}, with {@code mask} applied to every text value (CWDI-329). */
+  static String json( RowMetaInterface rowMeta, Object[] row, java.util.function.UnaryOperator<String> mask )
+    throws KettleValueException, JsonProcessingException {
     int n = rowMeta.size();
     List<Object> values = new ArrayList<>( n );
     for ( int i = 0; i < n; i++ ) {
       ValueMetaInterface v = rowMeta.getValueMeta( i );
       Object data = row == null || i >= row.length ? null : row[ i ];
-      values.add( v.isNull( data ) ? null : value( v, data ) );
+      Object value = v.isNull( data ) ? null : value( v, data );
+      values.add( value instanceof String text ? mask.apply( text ) : value );
     }
     return JSON.writeValueAsString( values );
   }
