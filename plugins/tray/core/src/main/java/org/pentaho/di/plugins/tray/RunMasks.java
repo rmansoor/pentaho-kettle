@@ -42,7 +42,8 @@ import org.pentaho.di.core.logging.LogMessageInterface;
 /**
  * The texts that must not appear in Kettle's log while a server run uses them: its passwords and its token. Every line of
  * Kettle's log goes through here before it is stored, so Carte's log pages, log files Kettle writes and what Tray gets are
- * covered. What drivers and libraries write by themselves, to Java's log or the console, isn't: Kettle never sees it.
+ * covered. What drivers and libraries write by themselves, to Java's log, log4j or the console, is masked by
+ * {@link OutputMasks} with the same texts.
  */
 final class RunMasks {
 
@@ -83,11 +84,24 @@ final class RunMasks {
     }
     BY_RUN.put( run, List.copyOf( forms ) );
     refresh();
+    // Something may have replaced a hook since the last run: a new log4j configuration, a new handler, another console.
+    OutputMasks.refresh();
   }
 
   static void remove( String run ) {
+    // What the console still holds back goes out while this run's texts are still known.
+    try {
+      OutputMasks.flushPending();
+    } catch ( RuntimeException | LinkageError e ) {
+      // its lines are written masked by whatever run is still going, or not at all
+    }
     BY_RUN.remove( run );
     refresh();
+  }
+
+  /** No run is going: there is nothing to hide. */
+  static boolean none() {
+    return all.isEmpty();
   }
 
   private static synchronized void refresh() {
