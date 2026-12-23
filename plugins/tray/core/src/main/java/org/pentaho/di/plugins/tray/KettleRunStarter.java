@@ -273,6 +273,11 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
         meta.removeStep( i );
       }
     }
+    // A source step previewed on its own is left in no hop, and Kettle runs such a step only when it is drawn
+    // (TransMeta.getTransHopSteps). A file without <draw> would then preview nothing.
+    if ( !meta.isStepUsedInTransHops( target ) ) {
+      target.setDraw( true );
+    }
   }
 
   /**

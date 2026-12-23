@@ -738,6 +738,25 @@ public class ServerRunTest {
   }
 
   @Test
+  public void aPreviewOfASourceStepAloneStillRunsIt() throws Exception {
+    PreviewRows.clear();
+    // No <GUI><draw>: left in no hop, an undrawn step isn't run by Kettle, so the preview marks it drawn.
+    String four = trans( "load", "", "x" ).replace( "<limit>1</limit>", "<limit>4</limit>" );
+    assertFalse( four.contains( "<draw>" ) );
+    next = pack( "transformation", "/load.ktr", Map.of( "/load.ktr", four ),
+      Map.of( "preview", Map.of( "step", "rows", "rows", 10 ) ) );
+    Trans t = runTrans();
+    assertEquals( log( t.getLogChannelId() ), 0, t.getErrors() );
+    assertEquals( 1, t.getTransMeta().nrSteps() );
+    PreviewRows.Kept k = PreviewRows.find( JOB_ID );
+    assertTrue( k.awaitEnd( 10_000 ) );
+    assertEquals( "all 4 of the source's rows", 4, k.rows().size() );
+    assertFalse( k.full() );
+    assertNull( k.error() );
+    assertNoTempFolders();
+  }
+
+  @Test
   public void aCappedPreviewOfAnEndlessSourceStopsAtOnceAndDoesntFail() throws Exception {
     PreviewRows.clear();
     String endless = trans( "load", "", "x" ).replace( "<limit>1</limit>", "<limit>10000000</limit>" )
