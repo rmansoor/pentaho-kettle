@@ -298,7 +298,7 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
           if ( !kept.add( KettleRowOpener.json( rowMeta, row, RunMasks::mask ) ) && stopping.compareAndSet( false, true ) ) {
             // safeStop: the inputs stop and the run finishes as usual. stopAll would end it "Stopped", which Tray
             // reports as a failed run (run_stopped), though a preview with all its rows is a success.
-            Thread t = new Thread( trans::safeStop, "TrayPreviewStop" );
+            Thread t = new Thread( () -> safeStop( trans ), "TrayPreviewStop" );
             t.setDaemon( true );
             t.start();
           }
@@ -312,6 +312,24 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     for ( org.pentaho.di.trans.step.StepInterface copy : trans.findStepInterfaces( step ) ) {
       copy.addRowListener( listener );
     }
+  }
+
+  /**
+   * {@link Trans#safeStop()}, with each input step marked safe-stopped before it is marked stopped. Trans.stopStep sets
+   * them the other way round, and an input step that puts a row in between sees "stopped, not safely" and stops the
+   * whole run (BaseStep.putRow calls stopAll), which ends it "Stopped" after all.
+   */
+  static void safeStop( Trans trans ) {
+    java.util.List<org.pentaho.di.trans.step.StepMetaDataCombi> steps = trans.getSteps();
+    if ( steps == null ) {
+      return;
+    }
+    for ( org.pentaho.di.trans.step.StepMetaDataCombi combi : steps ) {
+      if ( trans.getTransMeta().findPreviousSteps( combi.stepMeta, true ).isEmpty() ) {
+        combi.step.setSafeStopped( true );
+      }
+    }
+    trans.safeStop();
   }
 
   private TrayRunServlet.Started startJob( TrayRunRequest r, Work work, LogLevel logLevel, String carteId,
