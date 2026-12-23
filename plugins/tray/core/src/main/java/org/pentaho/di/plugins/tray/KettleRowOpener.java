@@ -160,10 +160,13 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
    * string), dates and timestamps ISO-8601 instants, binary Base64, anything else its text.
    */
   static String json( RowMetaInterface rowMeta, Object[] row ) throws KettleValueException, JsonProcessingException {
-    return json( rowMeta, row, java.util.function.UnaryOperator.identity() );
+    return json( rowMeta, row, null );
   }
 
-  /** As {@link #json(RowMetaInterface, Object[])}, with {@code mask} applied to every text value (CWDI-329). */
+  /**
+   * As {@link #json(RowMetaInterface, Object[])}, for a preview of a server run (CWDI-329): {@code mask} is applied to
+   * every text value, and a binary value is null, since a password in it couldn't be masked.
+   */
   static String json( RowMetaInterface rowMeta, Object[] row, java.util.function.UnaryOperator<String> mask )
     throws KettleValueException, JsonProcessingException {
     int n = rowMeta.size();
@@ -171,8 +174,8 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
     for ( int i = 0; i < n; i++ ) {
       ValueMetaInterface v = rowMeta.getValueMeta( i );
       Object data = row == null || i >= row.length ? null : row[ i ];
-      Object value = v.isNull( data ) ? null : value( v, data );
-      values.add( value instanceof String text ? mask.apply( text ) : value );
+      Object value = v.isNull( data ) || mask != null && v.getType() == ValueMetaInterface.TYPE_BINARY ? null : value( v, data );
+      values.add( mask != null && value instanceof String text ? mask.apply( text ) : value );
     }
     return JSON.writeValueAsString( values );
   }

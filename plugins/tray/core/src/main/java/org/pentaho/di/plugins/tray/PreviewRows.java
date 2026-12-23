@@ -41,6 +41,8 @@ final class PreviewRows {
 
   /** As many as the Pentaho Server lets a preview ask for. */
   static final int MAX_ROWS = 1000;
+  /** The most JSON a preview keeps, as Tray sends by default (tray.rows.max-bytes): one row can be large. */
+  static final long MAX_BYTES = 64L * 1024 * 1024;
   static final long KEEP_AFTER_END_SECONDS = 60;
   private static final Map<String, Kept> BY_JOB = new ConcurrentHashMap<>();
   private static final ScheduledExecutorService TIMER = Executors.newSingleThreadScheduledExecutor( r -> {
@@ -56,28 +58,42 @@ final class PreviewRows {
   static final class Kept {
     final List<Map<String, Object>> fields;
     private final int cap;
+    private final long maxBytes;
     private final List<String> rows = new ArrayList<>();
+    private long bytes;
     private final CountDownLatch done = new CountDownLatch( 1 );
     private boolean capped;
     private volatile String error;
 
     Kept( List<Map<String, Object>> fields, int cap ) {
-      this.fields = List.copyOf( fields );
-      this.cap = Math.max( 1, Math.min( cap, MAX_ROWS ) );
+      this( fields, cap, MAX_BYTES );
     }
 
-    /** It has as many rows as the preview wants; one more came, so there were more. */
+    Kept( List<Map<String, Object>> fields, int cap, long maxBytes ) {
+      this.fields = List.copyOf( fields );
+      this.cap = Math.max( 1, Math.min( cap, MAX_ROWS ) );
+      this.maxBytes = maxBytes;
+    }
+
+    /** It has as many rows (or bytes) as it keeps, and one more came, so there were more. */
     synchronized boolean full() {
       return capped;
     }
 
-    /** From the step's threads; returns false once the preview has as many rows as it wants. */
+    /**
+     * From the step's threads; returns false once the preview has as many rows, or as many bytes, as it keeps. Then
+     * it is {@link #full()}, and the run is stopped: the rest isn't wanted.
+     */
     synchronized boolean add( String json ) {
-      if ( rows.size() >= cap ) {
+      if ( capped ) {
+        return false;
+      }
+      if ( rows.size() >= cap || bytes + json.length() + 1 > maxBytes ) {
         capped = true;
         return false;
       }
       rows.add( json );
+      bytes += json.length() + 1;
       return true;
     }
 

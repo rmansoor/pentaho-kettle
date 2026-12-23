@@ -737,6 +737,60 @@ public class ServerRunTest {
     assertNull( PreviewRows.find( JOB_ID ) );
   }
 
+  @Test
+  public void aCappedPreviewOfAnEndlessSourceStopsAtOnceAndDoesntFail() throws Exception {
+    PreviewRows.clear();
+    String endless = trans( "load", "", "x" ).replace( "<limit>1</limit>", "<limit>10000000</limit>" )
+      .replace( "<never_ending>N</never_ending>", "<never_ending>Y</never_ending>" );
+    next = pack( "transformation", "/load.ktr", Map.of( "/load.ktr", endless ),
+      Map.of( "preview", Map.of( "step", "vars", "rows", 5 ), "limits", Map.of( "runSeconds", 60 ) ) );
+    long began = System.currentTimeMillis();
+    Trans t = runTrans();
+    assertTrue( "stopped by the cap, not the 60 s limit", System.currentTimeMillis() - began < 20_000 );
+    PreviewRows.Kept k = PreviewRows.find( JOB_ID );
+    assertTrue( k.awaitEnd( 10_000 ) );
+    assertEquals( 5, k.rows().size() );
+    assertTrue( k.full() );
+    assertNull( "a stop for the cap isn't a failure", k.error() );
+    assertTrue( t.isStopped() );
+    assertNoTempFolders();
+  }
+
+  @Test
+  public void aPreviewKeepsNoMoreBytesThanItMay() {
+    PreviewRows.Kept k = new PreviewRows.Kept( List.of(), 1000, 25 );
+    assertTrue( k.add( "[\"0123456789\"]" ) );
+    assertFalse( "a second row would pass 25 bytes", k.add( "[\"0123456789\"]" ) );
+    assertTrue( k.full() );
+    assertFalse( k.add( "[1]" ) );
+    assertEquals( 1, k.rows().size() );
+  }
+
+  @Test
+  public void aStepFedOnlyThroughADisabledHopIsLeftOut() throws Exception {
+    PreviewRows.clear();
+    String withDisabled = trans( "load", "", "x" )
+      .replace( "<order>", "<order><hop><from>other</from><to>vars</to><enabled>N</enabled></hop>" )
+      .replace( "</transformation>", "<step><name>other</name><type>RowGenerator</type><copies>1</copies><fields/><limit>1</limit>"
+        + "<never_ending>N</never_ending></step></transformation>" );
+    next = pack( "transformation", "/load.ktr", Map.of( "/load.ktr", withDisabled ),
+      Map.of( "preview", Map.of( "step", "vars", "rows", 3 ) ) );
+    Trans t = runTrans();
+    assertNull( "as on the Pentaho Server: a disabled hop doesn't feed the step", t.getTransMeta().findStep( "other" ) );
+    assertNotNull( t.getTransMeta().findStep( "rows" ) );
+    assertNoTempFolders();
+  }
+
+  @Test
+  public void aBinaryValueIsntSentInAPreview() throws Exception {
+    org.pentaho.di.core.row.RowMeta meta = new org.pentaho.di.core.row.RowMeta();
+    meta.addValueMeta( new org.pentaho.di.core.row.value.ValueMetaBinary( "b" ) );
+    meta.addValueMeta( new org.pentaho.di.core.row.value.ValueMetaString( "s" ) );
+    Object[] row = { SECRET.getBytes( java.nio.charset.StandardCharsets.UTF_8 ), "x" + SECRET };
+    assertEquals( "[null,\"x***\"]", KettleRowOpener.json( meta, row, v -> v.replace( SECRET, "***" ) ) );
+    assertTrue( "other reads send binaries", KettleRowOpener.json( meta, row ).startsWith( "[\"" ) );
+  }
+
   // ---- CWDI-387: what can't start anywhere says so, and Tray fails the job instead of trying the next worker.
 
   @Test

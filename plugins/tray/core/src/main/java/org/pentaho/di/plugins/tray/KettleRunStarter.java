@@ -252,8 +252,7 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
   static void upstreamOnly( TransMeta meta, String stepName ) throws RunCannotStart {
     org.pentaho.di.trans.step.StepMeta target = meta.findStep( stepName );
     if ( target == null ) {
-      throw new RunCannotStart( RunCannotStart.CANNOT_LOAD,
-        "The transformation has no step '" + stepName + "' to preview." );
+      throw new RunCannotStart( RunCannotStart.CANNOT_LOAD, "the transformation has no step '" + stepName + "' to preview" );
     }
     java.util.Set<org.pentaho.di.trans.step.StepMeta> keep = new java.util.HashSet<>();
     java.util.Deque<org.pentaho.di.trans.step.StepMeta> todo = new java.util.ArrayDeque<>( java.util.List.of( target ) );
@@ -276,8 +275,12 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     }
   }
 
-  /** The step's rows go to {@code kept}, masked, until it has as many as the preview wants (CWDI-329). */
+  /**
+   * The step's rows go to {@code kept}, masked, until it has as many as the preview keeps (CWDI-329). Then the run is
+   * stopped, on a thread of its own: the rest isn't wanted, and a large source shouldn't hold the slot.
+   */
   private static void keep( Trans trans, String step, PreviewRows.Kept kept ) {
+    java.util.concurrent.atomic.AtomicBoolean stopping = new java.util.concurrent.atomic.AtomicBoolean();
     org.pentaho.di.trans.step.RowAdapter listener = new org.pentaho.di.trans.step.RowAdapter() {
       @Override
       public void rowWrittenEvent( org.pentaho.di.core.row.RowMetaInterface rowMeta, Object[] row )
@@ -286,7 +289,11 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
           return;
         }
         try {
-          kept.add( KettleRowOpener.json( rowMeta, row, RunMasks::mask ) );
+          if ( !kept.add( KettleRowOpener.json( rowMeta, row, RunMasks::mask ) ) && stopping.compareAndSet( false, true ) ) {
+            Thread t = new Thread( trans::stopAll, "TrayPreviewStop" );
+            t.setDaemon( true );
+            t.start();
+          }
         } catch ( org.pentaho.di.core.exception.KettleValueException
                   | com.fasterxml.jackson.core.JsonProcessingException e ) {
           throw new org.pentaho.di.core.exception.KettleStepException(
