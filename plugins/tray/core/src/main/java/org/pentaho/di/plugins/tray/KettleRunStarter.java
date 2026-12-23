@@ -149,6 +149,8 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
         p.logLevel(), run ) );
       started = true;
       return answer;
+    } catch ( RunCannotStart e ) {
+      throw e.masked(); // while the run's passwords are still known
     } finally {
       if ( !started ) {
         run.ended();
@@ -173,8 +175,9 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     throws TrayRunServlet.NotFoundException, KettleException {
     Repository repository = work.repository;
     TransMeta meta = work.server != null
-      ? withValues( (TransMeta) ServerRunRepository.main( repository ), work.parameters, work.variables )
+      ? withValues( (TransMeta) serverMain( repository ), work.parameters, work.variables )
       : loadTrans( r, repository, work.parameters, work.variables );
+    RunCannotStart.checkPlugins( meta );
     meta.setVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE, r.trayJobId );
     // CWDI-329: a preview runs only its step and what feeds it, and keeps that step's rows for Tray.
     ServerRunPackage.Preview preview = work.server == null ? null : work.server.content.preview();
@@ -190,24 +193,29 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     Trans trans = new Trans( meta, logObject );
     trans.setRepository( repository );
     trans.setSocketRepository( sockets );
-    if ( work.server != null ) {
-      trans.addTransListener( new TransAdapter() {
-        @Override
-        public void transFinished( Trans t ) {
-          if ( rows != null ) {
-            PreviewRows.ended( r.trayJobId, rows, t.getErrors() > 0 && !t.isStopped()
-              ? "the transformation failed with " + t.getErrors() + " error(s); the worker's log says why" : null );
-          }
-          work.server.ended();
-        }
-      } );
-    }
     // Holds its slot from the moment it is in Carte's list (CWDI-341), while the steps are prepared.
     RunEnds.starting( carteId );
     try {
       transformations.addTransformation( meta.getName(), carteId, trans, new TransConfiguration( meta, config ) );
       trans.setContainerObjectId( carteId );
-      trans.prepareExecution( null );
+      try {
+        trans.prepareExecution( null );
+      } catch ( KettleException e ) {
+        throw trans.isStopped() ? RunCannotStart.stepsFailed( trans ) : e;
+      }
+      // Only now: a failed preparation is ended by startServerRun, once the answer has its passwords hidden.
+      if ( work.server != null ) {
+        trans.addTransListener( new TransAdapter() {
+          @Override
+          public void transFinished( Trans t ) {
+            if ( rows != null ) {
+              PreviewRows.ended( r.trayJobId, rows, t.getErrors() > 0 && !t.isStopped()
+                ? "the transformation failed with " + t.getErrors() + " error(s); the worker's log says why" : null );
+            }
+            work.server.ended();
+          }
+        } );
+      }
       if ( rows != null ) {
         keep( trans, preview.step(), rows );
         PreviewRows.collect( r.trayJobId, rows );
@@ -239,12 +247,13 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
    * For a preview (CWDI-329): keeps only the step and the steps that feed it, directly or not, so nothing downstream
    * runs: no writes to tables or files after the previewed step. As the Pentaho Server does for its own previews.
    *
-   * @throws TrayRunServlet.NotFoundException when the transformation has no such step
+   * @throws RunCannotStart when the transformation has no such step: no worker would find it (CWDI-387)
    */
-  static void upstreamOnly( TransMeta meta, String stepName ) throws TrayRunServlet.NotFoundException {
+  static void upstreamOnly( TransMeta meta, String stepName ) throws RunCannotStart {
     org.pentaho.di.trans.step.StepMeta target = meta.findStep( stepName );
     if ( target == null ) {
-      throw new TrayRunServlet.NotFoundException( "no step '" + stepName + "' to preview in " + meta.getName() );
+      throw new RunCannotStart( RunCannotStart.CANNOT_LOAD,
+        "The transformation has no step '" + stepName + "' to preview." );
     }
     java.util.Set<org.pentaho.di.trans.step.StepMeta> keep = new java.util.HashSet<>();
     java.util.Deque<org.pentaho.di.trans.step.StepMeta> todo = new java.util.ArrayDeque<>( java.util.List.of( target ) );
@@ -296,17 +305,27 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     Repository repository = work.repository;
     JobMeta meta;
     if ( work.server != null ) {
-      meta = (JobMeta) ServerRunRepository.main( repository );
+      meta = (JobMeta) serverMain( repository );
     } else if ( repository == null ) {
-      meta = new JobMeta( existing( r.path ), null );
+      String file = existing( r.path );
+      try {
+        meta = new JobMeta( file, null );
+      } catch ( KettleException e ) {
+        throw RunCannotStart.ofLoad( e, local( file ) );
+      }
     } else {
       RepositoryDirectoryInterface dir = directory( repository, r.path );
       ObjectId id = repository.getJobId( name( r.path ), dir );
       if ( id == null ) {
         throw new TrayRunServlet.NotFoundException( "no job " + r.path + " in the repository" );
       }
-      meta = repository.loadJob( id, null );
+      try {
+        meta = repository.loadJob( id, null );
+      } catch ( KettleException e ) {
+        throw RunCannotStart.ofLoad( e, RunCannotStart.Load.REMOTE );
+      }
     }
+    RunCannotStart.checkPlugins( meta );
     String[] declared = meta.listParameters();
     for ( Map.Entry<String, String> p : work.parameters.entrySet() ) {
       if ( contains( declared, p.getKey() ) ) {
@@ -387,16 +406,34 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     throws TrayRunServlet.NotFoundException, KettleException {
     TransMeta meta;
     if ( repository == null ) {
-      meta = new TransMeta( existing( r.path ) );
+      String file = existing( r.path );
+      try {
+        meta = new TransMeta( file );
+      } catch ( KettleException e ) {
+        throw RunCannotStart.ofLoad( e, local( file ) );
+      }
     } else {
       RepositoryDirectoryInterface dir = directory( repository, r.path );
       ObjectId id = repository.getTransformationID( name( r.path ), dir );
       if ( id == null ) {
         throw new TrayRunServlet.NotFoundException( "no transformation " + r.path + " in the repository" );
       }
-      meta = repository.loadTransformation( id, null );
+      try {
+        meta = repository.loadTransformation( id, null );
+      } catch ( KettleException e ) {
+        throw RunCannotStart.ofLoad( e, RunCannotStart.Load.REMOTE );
+      }
     }
     return withValues( meta, parameters, variables );
+  }
+
+  /** The pipeline a run's package names: whatever keeps it from loading is the pipeline's (CWDI-387). */
+  private static Object serverMain( Repository repository ) throws KettleException {
+    try {
+      return ServerRunRepository.main( repository );
+    } catch ( KettleException e ) {
+      throw RunCannotStart.ofLoad( e, RunCannotStart.Load.PACKAGE );
+    }
   }
 
   /** Sets a transformation's parameters and variables. */
@@ -449,6 +486,11 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
 
   private static String name( String path ) {
     return path.substring( path.lastIndexOf( RepositoryDirectory.DIRECTORY_SEPARATOR ) + 1 );
+  }
+
+  /** A file of this worker, or one Kettle fetches from elsewhere (a URL or VFS path), whose errors may be the network's. */
+  private static RunCannotStart.Load local( String path ) {
+    return path.contains( "://" ) || path.startsWith( "zip:" ) ? RunCannotStart.Load.REMOTE : RunCannotStart.Load.LOCAL_FILE;
   }
 
   /** A plain local path that doesn't exist is a clear 404; URLs and VFS paths are left to Kettle to resolve. */

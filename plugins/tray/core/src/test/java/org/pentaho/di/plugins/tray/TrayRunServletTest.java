@@ -290,6 +290,17 @@ public class TrayRunServletTest {
     assertTrue( failed.get( "message" ).asText().contains( "Unable to load the transformation" ) );
   }
 
+  @Test
+  public void whatCantStartAnywhereIs422WithItsReason() throws Exception {
+    JsonNode answer = call( servlet( r -> {
+      throw new RunCannotStart( RunCannotStart.MISSING_PLUGIN, "this worker has no plugin for the step 'a' (X)" );
+    } ), "POST", body( "trans", "file", "/a.ktr", null ) );
+    assertEquals( 422, status );
+    assertEquals( "cannot_start", answer.get( "error" ).asText() );
+    assertEquals( "start_missing_plugin", answer.get( "reason" ).asText() );
+    assertEquals( "this worker has no plugin for the step 'a' (X)", answer.get( "message" ).asText() );
+  }
+
   // ---- CWDI-217: only Tray's signature gets a run started.
 
   @Test
