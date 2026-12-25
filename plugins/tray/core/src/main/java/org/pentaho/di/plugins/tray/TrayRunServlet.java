@@ -160,6 +160,15 @@ public class TrayRunServlet extends BaseHttpServlet implements CartePluginInterf
       reply( response, HttpServletResponse.SC_OK, ok );
     } catch ( NotFoundException e ) {
       reply( response, HttpServletResponse.SC_NOT_FOUND, error( "not_found", e.getMessage() ) );
+    } catch ( ServerRunClaim.Busy e ) {
+      // CWDI-435: busy, not unreachable. The code stays server_unreachable so a Tray older than this still asks again
+      // later; a newer one reads busy and Retry-After and doesn't count it as the server being down.
+      logBasic( "Tray job " + run.trayJobId + ": " + e.getMessage() );
+      Map<String, Object> answer = error( "server_unreachable", e.getMessage() );
+      answer.put( "busy", true );
+      answer.put( "retryAfterSeconds", e.retryAfterSeconds() );
+      response.setHeader( "Retry-After", Integer.toString( e.retryAfterSeconds() ) );
+      reply( response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, answer );
     } catch ( ServerRunClaim.Unreachable e ) {
       // Tray tries again later, here too: nothing is wrong with the run or this worker.
       logError( "Tray job " + run.trayJobId + ": " + e.getMessage() );

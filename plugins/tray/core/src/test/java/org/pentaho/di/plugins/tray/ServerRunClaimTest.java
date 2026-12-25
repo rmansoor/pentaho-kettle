@@ -275,7 +275,7 @@ public class ServerRunClaimTest {
 
   @Test
   public void aServerThatIsDownBusyOrSlowIsUnreachable() throws Exception {
-    for ( int status : new int[] { 429, 502, 503 } ) {
+    for ( int status : new int[] { 502, 503 } ) {
       answers.clear();
       claims.clear();
       answers.add( status( status, "" ) );
@@ -301,6 +301,50 @@ public class ServerRunClaimTest {
     assertTrue( Duration.ofNanos( System.nanoTime() - start ).toMillis() < 3000 );
     http.stop( 0 );
     unreachable( Duration.ofSeconds( 8 ) );
+  }
+
+  private static Answer busy( String retryAfter ) {
+    return x -> {
+      if ( retryAfter != null ) {
+        x.getResponseHeaders().add( "Retry-After", retryAfter );
+      }
+      byte[] bytes = "{\"error\":\"busy\"}".getBytes( StandardCharsets.UTF_8 );
+      x.sendResponseHeaders( 429, bytes.length );
+      x.getResponseBody().write( bytes );
+    };
+  }
+
+  /** CWDI-435: a busy server (429) is busy, not unreachable, and its Retry-After goes to Tray. */
+  @Test
+  public void aBusyServerSaysWhenToAskAgain() throws Exception {
+    answers.add( busy( "40" ) );
+    try {
+      fetch();
+      fail( "reached" );
+    } catch ( ServerRunClaim.Busy e ) {
+      assertEquals( 40, e.retryAfterSeconds() );
+    }
+    assertEquals( "no wait that doesn't fit in the start call's time", 1, claims.size() );
+  }
+
+  /** CWDI-435: a short Retry-After is waited for within the start call's time, with a new claim. */
+  @Test
+  public void aShortRetryAfterIsWaitedForAndAskedAgain() throws Exception {
+    answers.add( busy( "1" ) );
+    answers.add( status( 200, sealed( Map.of(), 1, false ) ) );
+    assertEquals( RUN, fetch().runId() );
+    assertEquals( 2, claims.size() );
+    assertNotEquals( SignedJWT.parse( claims.get( 0 ) ).getJWTClaimsSet().getJWTID(),
+      SignedJWT.parse( claims.get( 1 ) ).getJWTClaimsSet().getJWTID() );
+  }
+
+  @Test
+  public void retryAfterIsSecondsWithinLimits() {
+    assertEquals( 30, ServerRunClaim.retryAfter( "" ) );
+    assertEquals( 30, ServerRunClaim.retryAfter( "Wed, 21 Oct 2026 07:28:00 GMT" ) );
+    assertEquals( 1, ServerRunClaim.retryAfter( "0" ) );
+    assertEquals( 300, ServerRunClaim.retryAfter( "86400" ) );
+    assertEquals( 12, ServerRunClaim.retryAfter( " 12 " ) );
   }
 
   private void unreachable( Duration time ) throws Exception {
