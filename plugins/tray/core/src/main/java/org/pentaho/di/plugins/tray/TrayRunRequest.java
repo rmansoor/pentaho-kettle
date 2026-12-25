@@ -58,6 +58,8 @@ public final class TrayRunRequest {
   final String runId;
   final int attempt;
   final String serverUrl;
+  /** The run's own memory limit in MB, from Tray (CWDI-444); 0 for none. */
+  int memoryLimitMb;
 
   private TrayRunRequest( String trayJobId, Kind kind, boolean repository, String path, String repositoryName,
                           Map<String, String> parameters, Map<String, String> variables, String logLevel,
@@ -106,6 +108,18 @@ public final class TrayRunRequest {
    * @throws IllegalArgumentException with a message fit to return to Tray
    */
   public static TrayRunRequest parse( JsonNode body ) {
+    TrayRunRequest r = parseRun( body );
+    JsonNode limit = body.get( "memoryLimitMb" );
+    if ( limit != null && !limit.isNull() ) {
+      if ( !limit.isIntegralNumber() || !limit.canConvertToInt() || limit.asInt() < 0 ) {
+        throw new IllegalArgumentException( "memoryLimitMb must be a whole number of MB from 0" );
+      }
+      r.memoryLimitMb = limit.asInt();
+    }
+    return r;
+  }
+
+  private static TrayRunRequest parseRun( JsonNode body ) {
     if ( body == null || !body.isObject() ) {
       throw new IllegalArgumentException( "the body must be a JSON object" );
     }

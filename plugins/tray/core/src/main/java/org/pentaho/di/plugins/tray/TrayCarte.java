@@ -61,6 +61,11 @@ public final class TrayCarte {
     start( log, webServer, config, System.getenv(), ( trayConfig, slaveServer ) -> TrayRegistrationService.create(
         trayConfig, slaveServer, CarteSingleton.getInstance().getTransformationMap(),
         CarteSingleton.getInstance().getJobMap() ), TrayWorkerIdStore.inKettleHome(), System::exit );
+    if ( running() != null ) {
+      // CWDI-444: one run can't take its neighbours down by filling the heap
+      MemoryGuard.start( log, System.getenv( MemoryGuard.PERCENT_SETTING ),
+        CarteSingleton.getInstance().getTransformationMap(), CarteSingleton.getInstance().getJobMap() );
+    }
   }
 
   static void start( LogChannelInterface log, WebServer webServer, SlaveServerConfig config, Map<String, String> env,
@@ -118,6 +123,7 @@ public final class TrayCarte {
 
   /** Called when Carte stops, on every shutdown path. */
   static void stop() {
+    MemoryGuard.stop();
     TrayRegistrationService service;
     synchronized ( LOCK ) {
       service = running;

@@ -55,17 +55,19 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
       Trans trans = transformations.getTransformation( entry );
       if ( trans != null ) {
         int errors = trans.getErrors();
-        String status = status( trans.getStatus(), trans.isStopped(), errors );
+        String guarded = MemoryGuard.stoppedWhy( trans );
+        String status = guarded( status( trans.getStatus(), trans.isStopped(), errors ), guarded );
         Instant began = instant( trans.getCurrentDate() );
         boolean ended = trans.isFinishedOrStopped() && !trans.isRunning();
         // CWDI-437: the failing step and its first error line, not only how many errors
         WorkerSnapshot.Run run = new WorkerSnapshot.Run( entry.getId(), "trans", entry.getName(), status,
-          RunErrors.of( trans, ended ), began,
+          guarded != null ? guarded : RunErrors.of( trans, ended ), began,
           ended ? end( trans, began, trans.getLogDate() ) : null,
           trans.getVariable( TRAY_JOB_ID_VARIABLE ), RunEnds.isStarting( entry.getId(), status ) );
         if ( run.endedAt != null ) {
           run.usage = RunUsage.of( trans, began );
         }
+        run.errorCode = guarded == null ? null : MemoryGuard.ERROR_CODE;
         runs.add( run );
       }
     }
@@ -73,22 +75,36 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
       Job job = jobs.getJob( entry );
       if ( job != null ) {
         int errors = job.getErrors();
-        String status = status( job.getStatus(), job.isStopped(), errors );
+        String guarded = MemoryGuard.stoppedWhy( job );
+        String status = guarded( status( job.getStatus(), job.isStopped(), errors ), guarded );
         Instant began = instant( job.getCurrentDate() );
         boolean ended = ( job.isFinished() || job.isStopped() ) && !job.isActive();
         WorkerSnapshot.Run run = new WorkerSnapshot.Run( entry.getId(), "job", entry.getName(), status,
-          RunErrors.of( job, ended ), began,
+          guarded != null ? guarded : RunErrors.of( job, ended ), began,
           ended ? end( job, began, job.getLogDate() ) : null,
           job.getVariable( TRAY_JOB_ID_VARIABLE ), RunEnds.isStarting( entry.getId(), status ) );
         if ( run.endedAt != null ) {
           run.usage = RunUsage.of( job, began );
         }
+        run.errorCode = guarded == null ? null : MemoryGuard.ERROR_CODE;
         runs.add( run );
       }
     }
     // Read with every heartbeat, so what is kept of a run's sub-runs goes soon after Carte drops the run.
     TrayJobStartExtensionPoint.SUB_RUNS.retain( runs.stream().map( r -> r.carteId ).collect( Collectors.toSet() ) );
     return runs;
+  }
+
+  /**
+   * A run the memory guard stopped failed (CWDI-444): once it has ended it says "Finished (with errors)", not
+   * "Stopped", so Tray records a failure with the guard's reason rather than a stop someone asked for.
+   */
+  static String guarded( String status, String guardSaid ) {
+    if ( guardSaid == null || status == null ) {
+      return status;
+    }
+    return Trans.STRING_STOPPED.equals( status ) || Trans.STRING_FINISHED.equals( status )
+      ? Trans.STRING_FINISHED_WITH_ERRORS : status;
   }
 
   /** Kettle calls a run that was stopped "Finished" once its last step or entry has ended. */
