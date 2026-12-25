@@ -426,4 +426,54 @@ public class MemoryGuardTest {
       run( "b", EARLY, 250, 0 ) ), 90, 85, SHARE, true );
     assertEquals( List.of( "capped" ), after.stream().map( x -> x.run().trayJobId() ).toList() );
   }
+
+  // ---- CWDI-452: runs the guard stopped hold their memory until they unwind.
+
+  @Test
+  public void aProtectStopIsNeverOfARunHoldingAlmostNothing() {
+    // The heap is full but the largest run left holds 1 MB: the memory is elsewhere, stopping it frees nothing.
+    List<MemoryGuard.Candidate> light = List.of( run( "light", EARLY, 1, 0 ), run( "lighter", LATE, 0, 0 ) );
+    assertTrue( MemoryGuard.decide( light, 92, 85, SHARE, BUDGET / 20, true ).isEmpty() );
+    List<MemoryGuard.Candidate> heavy = List.of( run( "light", EARLY, 1, 0 ), run( "heavy", LATE, 40, 0 ) );
+    assertEquals( "heavy", MemoryGuard.decide( heavy, 92, 85, SHARE, BUDGET / 20, true ).get( 0 ).run().trayJobId() );
+  }
+
+  @Test
+  public void noProtectStopWhileStoppedRunsUnwindUnlessTheHeapStaysOver95() {
+    assertTrue( MemoryGuard.protectAllowed( 20_000, 0, false, 0 ) );
+    assertFalse( "within the pause", MemoryGuard.protectAllowed( 5_000, 0, false, 5 ) );
+    assertFalse( "runs are unwinding", MemoryGuard.protectAllowed( 20_000, 0, true, 0 ) );
+    assertFalse( MemoryGuard.protectAllowed( 20_000, 0, true, 2 ) );
+    assertTrue( "over 95% for 3 checks: the unwind may be stuck", MemoryGuard.protectAllowed( 20_000, 0, true, 3 ) );
+  }
+
+  @Test
+  public void stoppedRunsCountUntilTheyEndOrForAMinute() {
+    MemoryGuard.resetPause();
+    java.util.function.Predicate<Object> before = MemoryGuard.stillGoing;
+    java.util.Set<Object> going = new java.util.HashSet<>();
+    MemoryGuard.stillGoing = going::contains;
+    try {
+      Object a = new Object();
+      Object b = new Object();
+      going.add( a );
+      going.add( b );
+      MemoryGuard.unwinding( a, 300 * MB, 1_000 );
+      MemoryGuard.unwinding( b, 200 * MB, 30_000 );
+      assertEquals( 500 * MB, MemoryGuard.unwinding( 31_000 )[ 0 ] );
+      assertEquals( 2, MemoryGuard.unwinding( 31_000 )[ 1 ] );
+      going.remove( b );
+      assertEquals( "b ended", 300 * MB, MemoryGuard.unwinding( 31_000 )[ 0 ] );
+      assertEquals( "a was stopped over a minute ago", 0, MemoryGuard.unwinding( 61_000 )[ 1 ] );
+
+      // In admission they count as taken, and the worker isn't idle while they unwind.
+      MemoryGuard.resetReservations();
+      assertNotNull( MemoryGuard.admit( "n1", 400 * MB, List.of(), 300 * MB, BUDGET, SHARE, 31_000 ) );
+      assertNull( MemoryGuard.admit( "n2", 300 * MB, List.of(), 300 * MB, BUDGET, SHARE, 31_000 ) );
+      MemoryGuard.resetReservations();
+    } finally {
+      MemoryGuard.stillGoing = before;
+      MemoryGuard.resetPause();
+    }
+  }
 }
