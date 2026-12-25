@@ -208,6 +208,27 @@ public class TrayRunServletTest {
     }
   }
 
+  /** CWDI-445: while the worker's memory is high, it starts nothing new and says when to ask again. */
+  @Test
+  public void aWorkerWhoseMemoryIsHighStartsNothingAndSaysWhenToAskAgain() throws Exception {
+    MemoryGuard.high = () -> "this worker's memory is 91% full after garbage collection (its guard is at 85%)";
+    try {
+      AtomicReference<TrayRunRequest> seen = new AtomicReference<>();
+      JsonNode answer = call( servlet( r -> {
+        seen.set( r );
+        return new TrayRunServlet.Started( "carte-123", "load_dw" );
+      } ), "POST", body( "trans", "file", "/etl/load_dw.ktr", null ) );
+      assertEquals( 503, status );
+      assertEquals( "memory_high", answer.get( "error" ).asText() );
+      assertEquals( "this worker's memory is 91% full after garbage collection (its guard is at 85%)",
+        answer.get( "message" ).asText() );
+      assertEquals( MemoryGuard.RETRY_AFTER_SECONDS, answer.get( "retryAfterSeconds" ).asInt() );
+      org.junit.Assert.assertNull( seen.get() );
+    } finally {
+      MemoryGuard.high = MemoryGuard::refusal;
+    }
+  }
+
   @Test
   public void aValidRequestStartsTheRunAndAnswersItsCarteId() throws Exception {
     AtomicReference<TrayRunRequest> seen = new AtomicReference<>();

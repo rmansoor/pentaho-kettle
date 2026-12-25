@@ -85,6 +85,46 @@ final class MemoryGuard {
   private static final Map<Object, String> STOPPED = Collections.synchronizedMap( new WeakHashMap<>() );
 
   private static ScheduledExecutorService loop;
+
+  /** How long Tray leaves a worker alone after it refused a run for high memory (CWDI-445). */
+  static final int RETRY_AFTER_SECONDS = 15;
+
+  /** Why the worker takes no new runs now, or null (CWDI-445). Replaced in tests. */
+  static volatile java.util.function.Supplier<String> high = MemoryGuard::refusal;
+
+  /** The guard's percentage while it is on, else 0, and the maps it watches (CWDI-445). */
+  private static volatile int activePercent;
+  private static volatile TransformationMap watchedTransformations;
+  private static volatile JobMap watchedJobs;
+
+  /** Why this worker takes no new runs now, or null: see {@link #refusal(int, int, int)}. */
+  static String refusal() {
+    int guard = activePercent;
+    TransformationMap t = watchedTransformations;
+    JobMap j = watchedJobs;
+    if ( guard <= 0 || t == null || j == null ) {
+      return null;
+    }
+    try {
+      int going = candidates( t, j ).size();
+      return going == 0 ? null : refusal( heapPercent(), guard, going );
+    } catch ( RuntimeException | LinkageError e ) {
+      return null; // never refuse because the guard itself failed
+    }
+  }
+
+  /**
+   * New runs are refused while the heap is at the guard after garbage collection and Tray's runs are going. With none
+   * going the worker always takes runs: the figure may be from before its last runs ended, and with nothing allocating
+   * no collection comes to update it, so refusing then could last for ever.
+   */
+  static String refusal( int heapPercent, int guardPercent, int runsGoing ) {
+    if ( guardPercent <= 0 || heapPercent < 0 || heapPercent < guardPercent || runsGoing <= 0 ) {
+      return null;
+    }
+    return "this worker's memory is " + heapPercent + "% full after garbage collection (its guard is at "
+      + guardPercent + "%); it takes no new runs until it is below";
+  }
   private static long lastStop;
 
   private MemoryGuard() {
@@ -203,9 +243,15 @@ final class MemoryGuard {
     } );
     loop.scheduleWithFixedDelay( () -> look( log, guardPercent, transformations, jobs ), PERIOD_MS, PERIOD_MS,
       TimeUnit.MILLISECONDS );
+    watchedTransformations = transformations;
+    watchedJobs = jobs;
+    activePercent = guardPercent;
   }
 
   static synchronized void stop() {
+    activePercent = 0;
+    watchedTransformations = null;
+    watchedJobs = null;
     if ( loop != null ) {
       loop.shutdownNow();
       loop = null;
