@@ -144,7 +144,8 @@ final class MemoryGuard {
       long budget = Runtime.getRuntime().maxMemory() / 100 * guard;
       long share = budget / Math.max( 1, slots );
       long need = run.memoryLimitMb > 0 ? (long) run.memoryLimitMb << 20 : limitOr( defaultLimitBytes, share );
-      return admit( run.trayJobId, need, candidates( t, j ), budget, share, System.currentTimeMillis() );
+      long now = System.currentTimeMillis();
+      return admit( run.trayJobId, need, candidates( t, j ), unwinding( now )[ 0 ], budget, share, now );
     } catch ( RuntimeException | LinkageError e ) {
       return null; // never refuse because the guard itself failed
     }
@@ -156,10 +157,16 @@ final class MemoryGuard {
    * run going counts at its limit, or {@code shareBytes} without one, or at what it holds if that is more. A worker
    * with nothing going or admitted takes any run: it runs alone, held to its limit, rather than waiting for ever.
    */
-  static synchronized String admit( String trayJobId, long needBytes, List<Candidate> going, long budgetBytes,
-                                    long shareBytes, long nowMs ) {
+  static String admit( String trayJobId, long needBytes, List<Candidate> going, long budgetBytes, long shareBytes,
+                       long nowMs ) {
+    return admit( trayJobId, needBytes, going, 0, budgetBytes, shareBytes, nowMs );
+  }
+
+  /** As above, with what the runs the guard stopped still hold while they unwind counted as taken (CWDI-452). */
+  static synchronized String admit( String trayJobId, long needBytes, List<Candidate> going, long unwindingBytes,
+                                    long budgetBytes, long shareBytes, long nowMs ) {
     java.util.Set<String> ids = new java.util.HashSet<>();
-    long used = 0;
+    long used = unwindingBytes;
     for ( Candidate c : going ) {
       ids.add( c.trayJobId() );
       used += Math.max( limitOr( c.limitBytes(), shareBytes ), c.estimateBytes() );
@@ -168,7 +175,7 @@ final class MemoryGuard {
     for ( long[] r : RESERVED.values() ) {
       used += r[ 0 ];
     }
-    boolean idle = going.isEmpty() && RESERVED.isEmpty();
+    boolean idle = going.isEmpty() && RESERVED.isEmpty() && unwindingBytes <= 0;
     if ( !idle && used + needBytes > budgetBytes ) {
       return "this worker's runs have " + ( used >> 20 ) + " MB of its " + ( budgetBytes >> 20 )
         + " MB memory budget, and this run needs " + ( needBytes >> 20 ) + " MB; it takes the run once enough of them "
@@ -212,7 +219,8 @@ final class MemoryGuard {
       return null;
     }
     try {
-      int going = candidates( t, j ).size();
+      // CWDI-452: runs the guard stopped hold their memory until they unwind, so they count as going till then
+      int going = candidates( t, j ).size() + (int) unwinding( System.currentTimeMillis() )[ 1 ];
       return going == 0 ? null : refusal( heapPercent(), guard, going );
     } catch ( RuntimeException | LinkageError e ) {
       return null; // never refuse because the guard itself failed
@@ -232,9 +240,63 @@ final class MemoryGuard {
       + guardPercent + "%); it takes no new runs until it is below";
   }
   private static long lastStop;
+  /** Checks in a row with the heap over {@link #STUCK_PERCENT} (CWDI-452). */
+  private static int overStreak;
+  /** Over this heap percentage for {@link #STUCK_CHECKS} checks, an unwind no longer holds back the protect stop. */
+  static final int STUCK_PERCENT = 95;
+  static final int STUCK_CHECKS = 3;
+  /** How long a stopped run that hasn't ended is still taken to be unwinding (CWDI-452). */
+  static final long UNWIND_MS = 60_000;
+
+  /** Runs the guard stopped → [what they held when stopped, when] (CWDI-452). */
+  private static final Map<Object, long[]> HELD = Collections.synchronizedMap( new WeakHashMap<>() );
+  /** Whether a stopped run is still going. Replaced in tests. */
+  static volatile java.util.function.Predicate<Object> stillGoing = MemoryGuard::stillGoing;
 
   static void resetPause() {
     lastStop = 0;
+    overStreak = 0;
+    HELD.clear();
+  }
+
+  private static boolean stillGoing( Object run ) {
+    if ( run instanceof Trans t ) {
+      return t.isRunning() && !t.isFinished();
+    }
+    return run instanceof Job j && j.isActive();
+  }
+
+  /** Records a stopped run as unwinding, holding {@code bytes}, from {@code nowMs}. */
+  static void unwinding( Object run, long bytes, long nowMs ) {
+    HELD.put( run, new long[] { bytes, nowMs } );
+  }
+
+  /**
+   * What the runs the guard stopped, and that haven't ended, still hold: [bytes, runs] (CWDI-452). Their memory isn't
+   * free until their steps unwind, and the guard no longer counts them as runs. One stopped more than
+   * {@link #UNWIND_MS} ago no longer counts, so a stuck unwind can't hold the worker back for ever.
+   */
+  static long[] unwinding( long nowMs ) {
+    long bytes = 0;
+    long runs = 0;
+    synchronized ( HELD ) {
+      for ( Map.Entry<Object, long[]> e : HELD.entrySet() ) {
+        if ( nowMs - e.getValue()[ 1 ] < UNWIND_MS && stillGoing.test( e.getKey() ) ) {
+          bytes += e.getValue()[ 0 ];
+          runs++;
+        }
+      }
+    }
+    return new long[] { bytes, runs };
+  }
+
+  /**
+   * Whether a stop to protect the worker may be made now (CWDI-449, CWDI-452): not within {@link #PAUSE_MS} of the
+   * last, and not while stopped runs are still unwinding (stopping more would free nothing sooner), unless the heap
+   * has been over {@link #STUCK_PERCENT} for {@link #STUCK_CHECKS} checks in a row.
+   */
+  static boolean protectAllowed( long nowMs, long lastStopMs, boolean unwinding, int overStreakChecks ) {
+    return nowMs - lastStopMs >= PAUSE_MS && ( !unwinding || overStreakChecks >= STUCK_CHECKS );
   }
 
   /**
@@ -244,7 +306,12 @@ final class MemoryGuard {
    * to see what the last one freed.
    */
   static List<Decision> decide( List<Candidate> runs, int heapPercent, int guardPercent, boolean protectAllowed ) {
-    return decide( runs, heapPercent, guardPercent, 0, protectAllowed );
+    return decide( runs, heapPercent, guardPercent, 0, 0, protectAllowed );
+  }
+
+  static List<Decision> decide( List<Candidate> runs, int heapPercent, int guardPercent, long shareBytes,
+                                boolean protectAllowed ) {
+    return decide( runs, heapPercent, guardPercent, shareBytes, 0, protectAllowed );
   }
 
   /**
@@ -254,7 +321,7 @@ final class MemoryGuard {
    * only when {@code protectAllowed}.
    */
   static List<Decision> decide( List<Candidate> runs, int heapPercent, int guardPercent, long shareBytes,
-                                boolean protectAllowed ) {
+                                long floorBytes, boolean protectAllowed ) {
     if ( guardPercent <= 0 || runs.isEmpty() ) {
       return List.of();
     }
@@ -283,7 +350,8 @@ final class MemoryGuard {
       return List.of();
     }
     Decision d = choose( runs, heapPercent, guardPercent );
-    return d == null ? List.of() : List.of( d );
+    // CWDI-452: stopping a run that holds almost nothing frees nothing; the memory is somewhere the estimate can't see
+    return d == null || d.run().estimateBytes() < floorBytes ? List.of() : List.of( d );
   }
 
   private static Decision overShare( Candidate c, int heapPercent, long shareBytes ) {
@@ -448,11 +516,17 @@ final class MemoryGuard {
     try {
       List<Candidate> runs = candidates( transformations, jobs );
       int heap = heapPercent();
-      boolean protectAllowed = System.currentTimeMillis() - lastStop >= PAUSE_MS;
-      long share = Runtime.getRuntime().maxMemory() / 100 * guardPercent / Math.max( 1, slots );
-      for ( Decision d : decide( runs, heap, guardPercent, share, protectAllowed ) ) {
-        if ( stop( d, heap, log ) && d.protects() ) {
-          lastStop = System.currentTimeMillis(); // only a stop that protects the worker starts the pause
+      long now = System.currentTimeMillis();
+      overStreak = heap > STUCK_PERCENT ? overStreak + 1 : 0;
+      boolean protectAllowed = protectAllowed( now, lastStop, unwinding( now )[ 1 ] > 0, overStreak );
+      long budget = Runtime.getRuntime().maxMemory() / 100 * guardPercent;
+      long share = budget / Math.max( 1, slots );
+      for ( Decision d : decide( runs, heap, guardPercent, share, budget / 20, protectAllowed ) ) {
+        if ( stop( d, heap, log ) ) {
+          unwinding( d.run().run(), d.run().estimateBytes(), now );
+          if ( d.protects() ) {
+            lastStop = now; // only a stop that protects the worker starts the pause
+          }
         }
       }
     } catch ( RuntimeException | LinkageError e ) {
