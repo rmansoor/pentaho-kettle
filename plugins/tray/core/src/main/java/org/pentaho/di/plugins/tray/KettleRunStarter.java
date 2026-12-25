@@ -179,6 +179,9 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
       : loadTrans( r, repository, work.parameters, work.variables );
     RunCannotStart.checkPlugins( meta );
     meta.setVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE, r.trayJobId );
+    if ( r.memoryLimitMb > 0 ) {
+      meta.setVariable( MemoryGuard.LIMIT_VARIABLE, Integer.toString( r.memoryLimitMb ) ); // CWDI-444
+    }
     // CWDI-329: a preview runs only its step and what feeds it, and keeps that step's rows for Tray.
     ServerRunPackage.Preview preview = work.server == null ? null : work.server.content.preview();
     PreviewRows.Kept kept = null;
@@ -379,6 +382,9 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     }
     work.variables.forEach( job::setVariable );
     job.setVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE, r.trayJobId );
+    if ( r.memoryLimitMb > 0 ) {
+      job.setVariable( MemoryGuard.LIMIT_VARIABLE, Integer.toString( r.memoryLimitMb ) ); // CWDI-444
+    }
     job.copyParametersFrom( meta );
     job.activateParameters();
     job.setSocketRepository( sockets );

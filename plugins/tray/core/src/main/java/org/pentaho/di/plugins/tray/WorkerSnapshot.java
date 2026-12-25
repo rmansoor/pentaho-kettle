@@ -67,6 +67,8 @@ public class WorkerSnapshot {
     final boolean starting;
     /** What the run used, measured from its threads; only on an ended run, when known (CWDI-368). */
     RunUsage.Figures usage;
+    /** Why it failed, as a code Tray knows: {@code memory_guard} for a run the memory guard stopped (CWDI-444). */
+    String errorCode;
 
     public Run( String carteId, String kind, String name, String status, String error, Instant startedAt,
                 Instant endedAt, String trayJobId ) {
@@ -106,6 +108,7 @@ public class WorkerSnapshot {
       m.put( "name", name );
       m.put( "status", status );
       putIfSet( m, "error", error );
+      putIfSet( m, "errorCode", errorCode );
       putIfSet( m, "startedAt", startedAt == null ? null : startedAt.toString() );
       putIfSet( m, "endedAt", endedAt == null ? null : endedAt.toString() );
       putIfSet( m, "trayJobId", trayJobId );
