@@ -23,6 +23,7 @@
 package org.pentaho.di.plugins.tray;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -320,5 +321,109 @@ public class MemoryGuardTest {
     assertNull( "no runs going", MemoryGuard.refusal( 95, 85, 0 ) );
     assertNull( "guard off", MemoryGuard.refusal( 95, 0, 2 ) );
     assertNull( "heap unknown", MemoryGuard.refusal( -1, 85, 2 ) );
+  }
+
+  // ---- CWDI-450: a run is admitted only if its limit fits the memory budget the runs going leave.
+
+  private static final long BUDGET = 653 * MB; // 85% of a 768 MB heap
+  private static final long SHARE = 109 * MB;  // the budget over 6 slots
+
+  @Test
+  public void aRunIsAdmittedOnlyIfItsLimitFitsTheBudgetLeft() {
+    MemoryGuard.resetReservations();
+    List<MemoryGuard.Candidate> four = List.of( run( "a", EARLY, 10, 150 ), run( "b", EARLY, 10, 150 ),
+      run( "c", EARLY, 10, 150 ), run( "d", LATE, 10, 150 ) );
+    assertNull( "300 + 150 fits", MemoryGuard.admit( "new-1", 150 * MB, four.subList( 0, 2 ), BUDGET, SHARE, 0 ) );
+    MemoryGuard.resetReservations();
+    assertEquals( "this worker's runs have 600 MB of its 653 MB memory budget, and this run needs 150 MB; it takes "
+      + "the run once enough of them have ended", MemoryGuard.admit( "new-2", 150 * MB, four, BUDGET, SHARE, 0 ) );
+    assertNull( "53 MB still fit", MemoryGuard.admit( "new-3", 53 * MB, four, BUDGET, SHARE, 0 ) );
+  }
+
+  @Test
+  public void aRunCountsAtItsLimitOrItsShareOrWhatItHoldsIfThatIsMore() {
+    MemoryGuard.resetReservations();
+    // No limit: its share (109). Over its limit: what it holds (400, not 150).
+    List<MemoryGuard.Candidate> going = List.of( run( "free", EARLY, 10, 0 ), run( "over", EARLY, 400, 150 ) );
+    assertNull( "509 + 109 fits", MemoryGuard.admit( "x", SHARE, going, BUDGET, SHARE, 0 ) );
+    MemoryGuard.resetReservations();
+    assertNotNull( "509 + 150 doesn't", MemoryGuard.admit( "y", 150 * MB, going, BUDGET, SHARE, 0 ) );
+  }
+
+  @Test
+  public void aWorkerWithNothingGoingTakesAnyRun() {
+    MemoryGuard.resetReservations();
+    assertNull( "it runs alone, held to its limit, rather than waiting for ever",
+      MemoryGuard.admit( "big", 2048 * MB, List.of(), BUDGET, SHARE, 0 ) );
+  }
+
+  @Test
+  public void runsAdmittedButNotYetGoingCountUntilTheyAreOrForAMinute() {
+    MemoryGuard.resetReservations();
+    // Tray sends several runs at once: each must count before its steps are running.
+    assertNull( MemoryGuard.admit( "r1", 300 * MB, List.of(), BUDGET, SHARE, 0 ) );
+    assertNull( MemoryGuard.admit( "r2", 300 * MB, List.of(), BUDGET, SHARE, 1_000 ) );
+    assertNotNull( "600 + 300 is over", MemoryGuard.admit( "r3", 300 * MB, List.of(), BUDGET, SHARE, 2_000 ) );
+    // r1 is going now: counted once, as itself.
+    List<MemoryGuard.Candidate> going = List.of( run( "r1", EARLY, 10, 300 ) );
+    assertNotNull( MemoryGuard.admit( "r3", 300 * MB, going, BUDGET, SHARE, 3_000 ) );
+    assertNull( "r2's reservation lapsed after a minute", MemoryGuard.admit( "r3", 300 * MB, going, BUDGET, SHARE, 62_000 ) );
+    MemoryGuard.resetReservations();
+  }
+
+  @Test
+  public void theSettingsAreReadSafely() {
+    assertEquals( 1_000, MemoryGuard.period( null ) );
+    assertEquals( 2_000, MemoryGuard.period( "2000" ) );
+    assertEquals( "at least 250 ms", 250, MemoryGuard.period( "10" ) );
+    assertEquals( 1_000, MemoryGuard.period( "soon" ) );
+    assertEquals( 0, MemoryGuard.limitBytes( null ) );
+    assertEquals( 200 * MB, MemoryGuard.limitBytes( "200" ) );
+    assertEquals( 200 * MB, MemoryGuard.limitOr( 0, 200 * MB ) );
+    assertEquals( 150 * MB, MemoryGuard.limitOr( 150 * MB, 200 * MB ) );
+  }
+
+  // ---- CWDI-450: under pressure, runs without a limit are held to their share.
+
+  @Test
+  public void underPressureEveryRunWithoutALimitOverItsShareIsStoppedMostOverFirst() {
+    List<MemoryGuard.Candidate> runs = List.of( run( "small", EARLY, 50, 0 ), run( "big", EARLY, 300, 0 ),
+      run( "bigger", LATE, 320, 0 ), run( "limited", EARLY, 200, 400 ) );
+    List<MemoryGuard.Decision> d = MemoryGuard.decide( runs, 88, 85, SHARE, false );
+    assertEquals( List.of( "bigger", "big" ), d.stream().map( x -> x.run().trayJobId() ).toList() );
+    assertEquals( MemoryGuard.SHARE_CODE, d.get( 0 ).code() );
+    assertEquals( "The run was stopped: the worker was nearly out of memory (88% full after garbage collection) and "
+      + "this run, which has no memory limit, held about 320 MB, more than its share of 109 MB. Set a memory limit on "
+      + "the pipeline, or run it when the worker is less busy.", d.get( 0 ).message() );
+    assertFalse( "over-share stops don't start the pause", d.get( 0 ).protects() );
+    assertTrue( "no pressure, no share", MemoryGuard.decide( runs, 80, 85, SHARE, true ).isEmpty() );
+  }
+
+  @Test
+  public void overLimitAndOverShareRunsAreStoppedInTheSameCheck() {
+    List<MemoryGuard.Candidate> runs = List.of( run( "free", EARLY, 300, 0 ), run( "capped", EARLY, 200, 150 ),
+      run( "fine", EARLY, 20, 0 ) );
+    List<MemoryGuard.Decision> d = MemoryGuard.decide( runs, 90, 85, SHARE, false );
+    assertEquals( List.of( "capped", "free" ), d.stream().map( x -> x.run().trayJobId() ).toList() );
+    assertEquals( MemoryGuard.ERROR_CODE, d.get( 0 ).code() );
+    assertEquals( MemoryGuard.SHARE_CODE, d.get( 1 ).code() );
+  }
+
+  @Test
+  public void theLastRunGoingIsNeverStoppedForItsShare() {
+    // Alone: only the protect stop applies, with its own code and pause.
+    List<MemoryGuard.Decision> alone = MemoryGuard.decide( List.of( run( "solo", EARLY, 600, 0 ) ), 90, 85, SHARE, true );
+    assertEquals( 1, alone.size() );
+    assertEquals( MemoryGuard.ERROR_CODE, alone.get( 0 ).code() );
+    assertTrue( alone.get( 0 ).protects() );
+    assertTrue( MemoryGuard.decide( List.of( run( "solo", EARLY, 600, 0 ) ), 90, 85, SHARE, false ).isEmpty() );
+    // Two over their share: the one most over goes, the other keeps going.
+    List<MemoryGuard.Decision> two = MemoryGuard.decide( List.of( run( "a", EARLY, 300, 0 ), run( "b", EARLY, 250, 0 ) ),
+      90, 85, SHARE, true );
+    assertEquals( List.of( "a" ), two.stream().map( x -> x.run().trayJobId() ).toList() );
+    // A run over its limit is stopped and leaves one: that one isn't stopped for its share.
+    List<MemoryGuard.Decision> after = MemoryGuard.decide( List.of( run( "capped", EARLY, 200, 150 ),
+      run( "b", EARLY, 250, 0 ) ), 90, 85, SHARE, true );
+    assertEquals( List.of( "capped" ), after.stream().map( x -> x.run().trayJobId() ).toList() );
   }
 }
