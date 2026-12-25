@@ -257,4 +257,18 @@ public class MemoryGuardTest {
       assertTrue( e.getMessage().contains( "memoryLimitMb" ) );
     }
   }
+
+  /** CWDI-445: new runs are refused only while the heap is at the guard and runs are going. */
+  @Test
+  public void newRunsAreRefusedOnlyWhileTheHeapIsAtTheGuardWithRunsGoing() {
+    assertEquals( "this worker's memory is 90% full after garbage collection (its guard is at 85%); it takes no new "
+      + "runs until it is below", MemoryGuard.refusal( 90, 85, 2 ) );
+    assertNotNull( MemoryGuard.refusal( 85, 85, 1 ) );
+    assertNull( "below the guard", MemoryGuard.refusal( 84, 85, 2 ) );
+    // Nothing runs: the reading may be from before the last runs ended, and with nothing allocating no collection
+    // comes to update it. Refusing then would refuse for ever.
+    assertNull( "no runs going", MemoryGuard.refusal( 95, 85, 0 ) );
+    assertNull( "guard off", MemoryGuard.refusal( 95, 0, 2 ) );
+    assertNull( "heap unknown", MemoryGuard.refusal( -1, 85, 2 ) );
+  }
 }
