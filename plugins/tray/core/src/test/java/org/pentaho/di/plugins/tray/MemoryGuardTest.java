@@ -235,6 +235,56 @@ public class MemoryGuardTest {
     }
   }
 
+  /**
+   * CWDI-449: several runs over their own limits are all stopped at once. Waiting between such stops let runs that grew
+   * together run a worker out of memory; the pause is only for stops that protect the worker.
+   */
+  @Test
+  public void everyRunOverItsOwnLimitIsStoppedWithoutWaiting() throws Exception {
+    Trans first = sorting( "33333333-3333-3333-3333-333333333333", "1", true, 0 );
+    Trans second = sorting( "44444444-4444-4444-4444-444444444444", "1", true, 0 );
+    TransformationMap transformations = mock( TransformationMap.class );
+    JobMap jobs = mock( JobMap.class );
+    CarteObjectEntry a = new CarteObjectEntry( "first", "c-3" );
+    CarteObjectEntry b = new CarteObjectEntry( "second", "c-4" );
+    when( transformations.getTransformationObjects() ).thenReturn( List.of( a, b ) );
+    when( transformations.getTransformation( a ) ).thenReturn( first );
+    when( transformations.getTransformation( b ) ).thenReturn( second );
+    when( jobs.getJobObjects() ).thenReturn( List.of() );
+    org.pentaho.di.core.logging.LogChannelInterface log = mock( org.pentaho.di.core.logging.LogChannelInterface.class );
+    try {
+      for ( int i = 0; i < 200 && MemoryGuard.candidates( transformations, jobs ).stream()
+        .anyMatch( c -> c.overBy() <= 0 ); i++ ) {
+        Thread.sleep( 50 );
+      }
+      MemoryGuard.resetPause();
+      MemoryGuard.look( log, 85, transformations, jobs );
+      MemoryGuard.look( log, 85, transformations, jobs ); // a moment later, well within the pause
+      assertNotNull( MemoryGuard.stoppedWhy( first ) );
+      assertNotNull( "both were over their limits", MemoryGuard.stoppedWhy( second ) );
+    } finally {
+      first.stopAll();
+      second.stopAll();
+      MemoryGuard.resetPause();
+    }
+  }
+
+  /** CWDI-449: stopping to protect the worker still waits between stops, and never in a pass that stopped over-limit runs. */
+  @Test
+  public void stopsToProtectTheWorkerStillWaitBetweenThemselves() {
+    MemoryGuard.Candidate big = run( "big", EARLY, 400, 0 );
+    MemoryGuard.Candidate small = run( "small", LATE, 100, 0 );
+    assertEquals( 1, MemoryGuard.decide( List.of( big, small ), 95, 85, true ).size() );
+    assertSame( big, MemoryGuard.decide( List.of( big, small ), 95, 85, true ).get( 0 ).run() );
+    assertTrue( "within the pause", MemoryGuard.decide( List.of( big, small ), 95, 85, false ).isEmpty() );
+    MemoryGuard.Candidate over1 = run( "over1", EARLY, 300, 200 );
+    MemoryGuard.Candidate over2 = run( "over2", LATE, 250, 100 );
+    List<MemoryGuard.Decision> both = MemoryGuard.decide( List.of( big, over1, over2 ), 95, 85, false );
+    assertEquals( "over-limit runs aren't held by the pause, and the largest isn't added", 2, both.size() );
+    assertSame( "most over first", over2, both.get( 0 ).run() );
+    assertSame( over1, both.get( 1 ).run() );
+  }
+
   @Test
   public void aJobCountsTheTransformationsItRunsNow() {
     Job job = mock( Job.class );

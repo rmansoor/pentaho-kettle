@@ -57,7 +57,8 @@ import org.pentaho.di.www.TransformationMap;
  *       0 turns the guard off), the run most over its limit is stopped, or else the run with the largest estimate, or on
  *       a tie the one that started last, to protect the worker. Its message says so: it may not be over any limit.</li>
  * </ul>
- * At most one run is stopped every {@link #PAUSE_MS}, so garbage collection can catch up. A stopped run reports
+ * Every run over its own limit is stopped in the same check (CWDI-449). Stops that protect the worker come at most one
+ * every {@link #PAUSE_MS}, so garbage collection can show what the last one freed. A stopped run reports
  * failed, with error code {@link #ERROR_CODE} and a message naming the figure and the limit; Tray doesn't queue it again.
  * Each stop is logged at the warning level, with the figures, so an administrator can tune the settings.
  */
@@ -127,6 +128,40 @@ final class MemoryGuard {
   }
   private static long lastStop;
 
+  static void resetPause() {
+    lastStop = 0;
+  }
+
+  /**
+   * The runs to stop in one check (CWDI-449). Every run over its own limit, most over first: each is wrong on its own
+   * account, and runs that grow together outpace one stop at a time. Only when none is, and the heap is at the guard,
+   * the run holding the most, and only if {@code protectAllowed}: the guard waits {@link #PAUSE_MS} between such stops
+   * to see what the last one freed.
+   */
+  static List<Decision> decide( List<Candidate> runs, int heapPercent, int guardPercent, boolean protectAllowed ) {
+    if ( guardPercent <= 0 || runs.isEmpty() ) {
+      return List.of();
+    }
+    List<Decision> over = new ArrayList<>();
+    runs.stream().filter( c -> c.overBy() > 0 )
+      .sorted( Comparator.comparingLong( Candidate::overBy ).thenComparing( Candidate::began,
+        Comparator.nullsFirst( Comparator.naturalOrder() ) ).reversed() )
+      .forEach( c -> over.add( overLimit( c ) ) );
+    if ( !over.isEmpty() ) {
+      return over;
+    }
+    if ( !protectAllowed ) {
+      return List.of();
+    }
+    Decision d = choose( runs, heapPercent, guardPercent );
+    return d == null ? List.of() : List.of( d );
+  }
+
+  private static Decision overLimit( Candidate c ) {
+    return new Decision( c, "The run was stopped: it held about " + size( c.estimateBytes() )
+      + ", over its memory limit of " + size( c.limitBytes() ) + "." );
+  }
+
   private MemoryGuard() {
   }
 
@@ -144,8 +179,7 @@ final class MemoryGuard {
       .max( Comparator.comparingLong( Candidate::overBy ).thenComparing( Candidate::began, Comparator.nullsFirst( Comparator.naturalOrder() ) ) )
       .orElse( null );
     if ( over != null ) {
-      return new Decision( over, "The run was stopped: it held about " + size( over.estimateBytes() )
-        + ", over its memory limit of " + size( over.limitBytes() ) + "." );
+      return overLimit( over );
     }
     if ( heapPercent < guardPercent ) {
       return null;
@@ -258,16 +292,15 @@ final class MemoryGuard {
     }
   }
 
-  private static void look( LogChannelInterface log, int guardPercent, TransformationMap transformations, JobMap jobs ) {
+  static void look( LogChannelInterface log, int guardPercent, TransformationMap transformations, JobMap jobs ) {
     try {
-      if ( System.currentTimeMillis() - lastStop < PAUSE_MS ) {
-        return;
-      }
       List<Candidate> runs = candidates( transformations, jobs );
       int heap = heapPercent();
-      Decision d = choose( runs, heap, guardPercent );
-      if ( d != null && stop( d, heap, log ) ) {
-        lastStop = System.currentTimeMillis();
+      boolean protectAllowed = System.currentTimeMillis() - lastStop >= PAUSE_MS;
+      for ( Decision d : decide( runs, heap, guardPercent, protectAllowed ) ) {
+        if ( stop( d, heap, log ) && d.run().overBy() <= 0 ) {
+          lastStop = System.currentTimeMillis(); // only a stop that protects the worker starts the pause
+        }
       }
     } catch ( RuntimeException | LinkageError e ) {
       // the guard never breaks the worker; it looks again next time
