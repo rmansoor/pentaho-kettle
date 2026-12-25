@@ -57,9 +57,11 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
         int errors = trans.getErrors();
         String status = status( trans.getStatus(), trans.isStopped(), errors );
         Instant began = instant( trans.getCurrentDate() );
+        boolean ended = trans.isFinishedOrStopped() && !trans.isRunning();
+        // CWDI-437: the failing step and its first error line, not only how many errors
         WorkerSnapshot.Run run = new WorkerSnapshot.Run( entry.getId(), "trans", entry.getName(), status,
-          errors > 0 ? errors + ( errors == 1 ? " error" : " errors" ) : null, began,
-          trans.isFinishedOrStopped() && !trans.isRunning() ? end( trans, began, trans.getLogDate() ) : null,
+          RunErrors.of( trans, ended ), began,
+          ended ? end( trans, began, trans.getLogDate() ) : null,
           trans.getVariable( TRAY_JOB_ID_VARIABLE ), RunEnds.isStarting( entry.getId(), status ) );
         if ( run.endedAt != null ) {
           run.usage = RunUsage.of( trans, began );
@@ -73,9 +75,10 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
         int errors = job.getErrors();
         String status = status( job.getStatus(), job.isStopped(), errors );
         Instant began = instant( job.getCurrentDate() );
+        boolean ended = ( job.isFinished() || job.isStopped() ) && !job.isActive();
         WorkerSnapshot.Run run = new WorkerSnapshot.Run( entry.getId(), "job", entry.getName(), status,
-          errors > 0 ? errors + ( errors == 1 ? " error" : " errors" ) : null, began,
-          ( job.isFinished() || job.isStopped() ) && !job.isActive() ? end( job, began, job.getLogDate() ) : null,
+          RunErrors.of( job, ended ), began,
+          ended ? end( job, began, job.getLogDate() ) : null,
           job.getVariable( TRAY_JOB_ID_VARIABLE ), RunEnds.isStarting( entry.getId(), status ) );
         if ( run.endedAt != null ) {
           run.usage = RunUsage.of( job, began );
