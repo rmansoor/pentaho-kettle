@@ -60,13 +60,36 @@ final class ServerRunClaim {
   private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
 
   /** The server can't be reached or is too busy: nothing is wrong with the run or this worker, and it may pass. */
-  static final class Unreachable extends Exception {
+  static class Unreachable extends Exception {
     private static final long serialVersionUID = 1L;
 
     Unreachable( String message ) {
       super( message );
     }
   }
+
+  /**
+   * The server is busy and said when to ask again (429 with Retry-After, CWDI-435): the server is fine, and so are the
+   * run and this worker. Tray asks again after {@link #retryAfterSeconds()} and doesn't count it as unreachable.
+   */
+  static final class Busy extends Unreachable {
+    private static final long serialVersionUID = 1L;
+    private final int retryAfterSeconds;
+
+    Busy( int retryAfterSeconds ) {
+      super( "the Pentaho Server is busy; it asks to try again in " + retryAfterSeconds + " s" );
+      this.retryAfterSeconds = retryAfterSeconds;
+    }
+
+    int retryAfterSeconds() {
+      return retryAfterSeconds;
+    }
+  }
+
+  /** When a busy server's Retry-After is missing or not a number of seconds. */
+  static final int DEFAULT_RETRY_AFTER = 30;
+  /** At most this long, whatever a server says. */
+  static final int MAX_RETRY_AFTER = 300;
 
   private final HttpClient http;
   private final LongSupplier clock;
@@ -104,7 +127,29 @@ final class ServerRunClaim {
         if ( attempt == 2 || end - System.nanoTime() < time.toNanos() / 2 ) {
           throw new Unreachable( "the Pentaho Server can't be reached (" + e.getClass().getSimpleName() + ")" );
         }
+      } catch ( Busy busy ) {
+        // Wait as asked when that still fits in the time for the start call; otherwise Tray asks again later.
+        long wait = TimeUnit.SECONDS.toNanos( busy.retryAfterSeconds() );
+        if ( end - System.nanoTime() - wait < time.toNanos() / 4 ) {
+          throw busy;
+        }
+        try {
+          TimeUnit.NANOSECONDS.sleep( wait );
+        } catch ( InterruptedException e ) {
+          Thread.currentThread().interrupt();
+          throw busy;
+        }
       }
+    }
+  }
+
+  /** Retry-After in seconds, between 1 and {@link #MAX_RETRY_AFTER}; the default for a date or nothing. */
+  static int retryAfter( String header ) {
+    try {
+      long seconds = Long.parseLong( header.trim() );
+      return (int) Math.max( 1, Math.min( MAX_RETRY_AFTER, seconds ) );
+    } catch ( NumberFormatException e ) {
+      return DEFAULT_RETRY_AFTER;
     }
   }
 
@@ -139,7 +184,8 @@ final class ServerRunClaim {
       try ( InputStream in = response.body() ) {
         open.set( in );
         return status + " " + ( status == 200
-          ? new String( in.readNBytes( ServerRunPackage.MAX_SEALED + 1 ), StandardCharsets.US_ASCII ) : "" );
+          ? new String( in.readNBytes( ServerRunPackage.MAX_SEALED + 1 ), StandardCharsets.US_ASCII )
+          : response.headers().firstValue( "Retry-After" ).orElse( "" ) );
       } catch ( IOException e ) {
         throw new java.io.UncheckedIOException( e );
       }
@@ -167,7 +213,10 @@ final class ServerRunClaim {
     if ( status == 200 ) {
       return text.substring( text.indexOf( ' ' ) + 1 );
     }
-    if ( status == 429 || status >= 500 ) {
+    if ( status == 429 ) {
+      throw new Busy( retryAfter( text.substring( text.indexOf( ' ' ) + 1 ) ) );
+    }
+    if ( status >= 500 ) {
       throw new Unreachable( "the Pentaho Server is too busy or not ready (HTTP " + status + ")" );
     }
     // It gives every refusal the same answer; the reason is in its own log.

@@ -152,6 +152,16 @@ public class TrayRunServletTest {
     }, signatures, () -> SECRET, () -> NOW, () -> true ), "POST", body );
     assertEquals( 503, status );
     assertEquals( "server_unreachable", answer.get( "error" ).asText() );
+    assertFalse( answer.has( "busy" ) );
+
+    // CWDI-435: busy keeps the code an older Tray knows, and says busy and when to ask again
+    answer = call( new TrayRunServlet( request -> {
+      throw new ServerRunClaim.Busy( 40 );
+    }, signatures, () -> SECRET, () -> NOW, () -> true ), "POST", body );
+    assertEquals( 503, status );
+    assertEquals( "server_unreachable", answer.get( "error" ).asText() );
+    assertTrue( answer.get( "busy" ).asBoolean() );
+    assertEquals( 40, answer.get( "retryAfterSeconds" ).asInt() );
 
     answer = call( new TrayRunServlet( request -> {
       throw new ServerRunPackage.Refused( "no" );
