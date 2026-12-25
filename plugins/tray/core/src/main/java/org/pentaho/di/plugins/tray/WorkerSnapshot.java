@@ -67,7 +67,7 @@ public class WorkerSnapshot {
     final boolean starting;
     /** What the run used, measured from its threads; only on an ended run, when known (CWDI-368). */
     RunUsage.Figures usage;
-    /** Why it failed, as a code Tray knows: {@code memory_guard} for a run the memory guard stopped (CWDI-444). */
+    /** Why it failed, as a code Tray knows: {@code memory_guard} for a run the memory guard stopped (CWDI-444), {@code memory_share} for a run without a limit it stopped for holding more than its share (CWDI-450). */
     String errorCode;
 
     public Run( String carteId, String kind, String name, String status, String error, Instant startedAt,

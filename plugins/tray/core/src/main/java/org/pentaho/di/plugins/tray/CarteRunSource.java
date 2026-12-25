@@ -67,7 +67,7 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
         if ( run.endedAt != null ) {
           run.usage = RunUsage.of( trans, began );
         }
-        run.errorCode = guarded == null ? null : MemoryGuard.ERROR_CODE;
+        run.errorCode = guarded == null ? null : MemoryGuard.stoppedCode( trans );
         runs.add( run );
       }
     }
@@ -86,7 +86,7 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
         if ( run.endedAt != null ) {
           run.usage = RunUsage.of( job, began );
         }
-        run.errorCode = guarded == null ? null : MemoryGuard.ERROR_CODE;
+        run.errorCode = guarded == null ? null : MemoryGuard.stoppedCode( job );
         runs.add( run );
       }
     }

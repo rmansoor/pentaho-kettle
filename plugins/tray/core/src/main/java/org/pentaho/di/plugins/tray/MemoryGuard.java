@@ -65,10 +65,22 @@ import org.pentaho.di.www.TransformationMap;
 final class MemoryGuard {
 
   static final String ERROR_CODE = "memory_guard";
+  /** The code of a run without a limit stopped for holding more than its share while the heap was full (CWDI-450). */
+  static final String SHARE_CODE = "memory_share";
   static final String PERCENT_SETTING = "TRAY_MEMORY_GUARD_PERCENT";
   static final String LIMIT_VARIABLE = "TRAY_MEMORY_LIMIT_MB";
   static final int DEFAULT_PERCENT = 85;
-  static final long PERIOD_MS = 2_000;
+  /**
+   * 1 s since CWDI-450: in a soak of fast-growing sorts it kept the heap at 73-85% where 2 s reached 86-94%, for about
+   * the same CPU (60-70 ms a minute for the guard's thread).
+   */
+  static final long PERIOD_MS = 1_000;
+  /** How often the guard checks, in ms (CWDI-450); {@link #PERIOD_MS} by default, at least 250. */
+  static final String PERIOD_SETTING = "TRAY_MEMORY_GUARD_PERIOD_MS";
+  /** The memory limit, in MB, of a run Tray sent without one (CWDI-450); unset, such runs have no limit of their own. */
+  static final String DEFAULT_LIMIT_SETTING = "TRAY_MEMORY_DEFAULT_LIMIT_MB";
+  /** How long a run admitted but not yet going is counted for (CWDI-450). */
+  static final long RESERVATION_MS = 60_000;
   static final long PAUSE_MS = 10_000;
 
   /** A run the guard may stop. */
@@ -79,7 +91,23 @@ final class MemoryGuard {
   }
 
   /** The run to stop, and what its message says. */
-  record Decision( Candidate run, String message ) {
+  record Decision( Candidate run, String message, String code ) {
+    Decision( Candidate run, String message ) {
+      this( run, message, ERROR_CODE );
+    }
+
+    /** Whether this stop protects the worker (no limit or share of its own broken); only these wait between them. */
+    boolean protects() {
+      return run.overBy() <= 0 && !SHARE_CODE.equals( code );
+    }
+  }
+
+  /** Runs the guard stopped → the code they fail with. */
+  private static final Map<Object, String> STOPPED_CODE = Collections.synchronizedMap( new WeakHashMap<>() );
+
+  /** The code of a run the guard stopped ({@link #ERROR_CODE} or {@link #SHARE_CODE}); null for any other run. */
+  static String stoppedCode( Object run ) {
+    return run == null ? null : STOPPED_CODE.get( run );
   }
 
   /** Runs the guard stopped → what they say. */
@@ -90,8 +118,85 @@ final class MemoryGuard {
   /** How long Tray leaves a worker alone after it refused a run for high memory (CWDI-445). */
   static final int RETRY_AFTER_SECONDS = 15;
 
-  /** Why the worker takes no new runs now, or null (CWDI-445). Replaced in tests. */
-  static volatile java.util.function.Supplier<String> high = MemoryGuard::refusal;
+  /** Why the worker doesn't take this run now, or null (CWDI-445, CWDI-450). Replaced in tests. */
+  static volatile java.util.function.Function<TrayRunRequest, String> admission = MemoryGuard::admit;
+
+  /** The default limit for runs without one, in bytes; 0 when unset (CWDI-450). */
+  private static volatile long defaultLimitBytes;
+  /** The worker's slots, to share the budget among runs that have no limit (CWDI-450). */
+  private static volatile int slots = 1;
+  /** Runs admitted but not yet going: Tray job id to [bytes, admitted at ms] (CWDI-450). */
+  private static final Map<String, long[]> RESERVED = new java.util.HashMap<>();
+
+  /** Why this worker doesn't take the run now, or null: its heap (CWDI-445) or its memory budget (CWDI-450). */
+  static String admit( TrayRunRequest run ) {
+    String high = refusal();
+    if ( high != null ) {
+      return high;
+    }
+    int guard = activePercent;
+    TransformationMap t = watchedTransformations;
+    JobMap j = watchedJobs;
+    if ( guard <= 0 || t == null || j == null ) {
+      return null;
+    }
+    try {
+      long budget = Runtime.getRuntime().maxMemory() / 100 * guard;
+      long share = budget / Math.max( 1, slots );
+      long need = run.memoryLimitMb > 0 ? (long) run.memoryLimitMb << 20 : limitOr( defaultLimitBytes, share );
+      return admit( run.trayJobId, need, candidates( t, j ), budget, share, System.currentTimeMillis() );
+    } catch ( RuntimeException | LinkageError e ) {
+      return null; // never refuse because the guard itself failed
+    }
+  }
+
+  /**
+   * Admits the run if what the runs going count for, with those admitted and not yet going, leaves room for
+   * {@code needBytes} in the budget; then it counts as admitted until it is going, or for {@link #RESERVATION_MS}. Each
+   * run going counts at its limit, or {@code shareBytes} without one, or at what it holds if that is more. A worker
+   * with nothing going or admitted takes any run: it runs alone, held to its limit, rather than waiting for ever.
+   */
+  static synchronized String admit( String trayJobId, long needBytes, List<Candidate> going, long budgetBytes,
+                                    long shareBytes, long nowMs ) {
+    java.util.Set<String> ids = new java.util.HashSet<>();
+    long used = 0;
+    for ( Candidate c : going ) {
+      ids.add( c.trayJobId() );
+      used += Math.max( limitOr( c.limitBytes(), shareBytes ), c.estimateBytes() );
+    }
+    RESERVED.entrySet().removeIf( e -> ids.contains( e.getKey() ) || nowMs - e.getValue()[ 1 ] >= RESERVATION_MS );
+    for ( long[] r : RESERVED.values() ) {
+      used += r[ 0 ];
+    }
+    boolean idle = going.isEmpty() && RESERVED.isEmpty();
+    if ( !idle && used + needBytes > budgetBytes ) {
+      return "this worker's runs have " + ( used >> 20 ) + " MB of its " + ( budgetBytes >> 20 )
+        + " MB memory budget, and this run needs " + ( needBytes >> 20 ) + " MB; it takes the run once enough of them "
+        + "have ended";
+    }
+    if ( trayJobId != null ) {
+      RESERVED.put( trayJobId, new long[] { needBytes, nowMs } );
+    }
+    return null;
+  }
+
+  static synchronized void resetReservations() {
+    RESERVED.clear();
+  }
+
+  /** The limit, or {@code otherwise} when there is none. */
+  static long limitOr( long limitBytes, long otherwise ) {
+    return limitBytes > 0 ? limitBytes : otherwise;
+  }
+
+  /** The check period in ms from its setting: {@link #PERIOD_MS} when unset or unreadable, at least 250. */
+  static long period( String value ) {
+    try {
+      return value == null || value.isBlank() ? PERIOD_MS : Math.max( 250, Long.parseLong( value.trim() ) );
+    } catch ( NumberFormatException e ) {
+      return PERIOD_MS;
+    }
+  }
 
   /** The guard's percentage while it is on, else 0, and the maps it watches (CWDI-445). */
   private static volatile int activePercent;
@@ -139,6 +244,17 @@ final class MemoryGuard {
    * to see what the last one freed.
    */
   static List<Decision> decide( List<Candidate> runs, int heapPercent, int guardPercent, boolean protectAllowed ) {
+    return decide( runs, heapPercent, guardPercent, 0, protectAllowed );
+  }
+
+  /**
+   * What to stop now (CWDI-449, CWDI-450): every run over its own limit, most over first; and, while the heap is at the
+   * guard, every run without a limit holding more than {@code shareBytes} (0: none), most over first, but never the
+   * last run still going. Only when there are neither does the largest run get stopped to protect the worker, and that
+   * only when {@code protectAllowed}.
+   */
+  static List<Decision> decide( List<Candidate> runs, int heapPercent, int guardPercent, long shareBytes,
+                                boolean protectAllowed ) {
     if ( guardPercent <= 0 || runs.isEmpty() ) {
       return List.of();
     }
@@ -147,6 +263,19 @@ final class MemoryGuard {
       .sorted( Comparator.comparingLong( Candidate::overBy ).thenComparing( Candidate::began,
         Comparator.nullsFirst( Comparator.naturalOrder() ) ).reversed() )
       .forEach( c -> over.add( overLimit( c ) ) );
+    if ( shareBytes > 0 && heapPercent >= guardPercent ) {
+      int left = runs.size() - over.size();
+      List<Candidate> overShare = runs.stream().filter( c -> c.limitBytes() <= 0 && c.estimateBytes() > shareBytes )
+        .sorted( Comparator.comparingLong( Candidate::estimateBytes ).thenComparing( Candidate::began,
+          Comparator.nullsFirst( Comparator.naturalOrder() ) ).reversed() ).toList();
+      for ( Candidate c : overShare ) {
+        if ( left <= 1 ) {
+          break; // a run alone is only ever stopped to protect the worker
+        }
+        over.add( overShare( c, heapPercent, shareBytes ) );
+        left--;
+      }
+    }
     if ( !over.isEmpty() ) {
       return over;
     }
@@ -155,6 +284,13 @@ final class MemoryGuard {
     }
     Decision d = choose( runs, heapPercent, guardPercent );
     return d == null ? List.of() : List.of( d );
+  }
+
+  private static Decision overShare( Candidate c, int heapPercent, long shareBytes ) {
+    return new Decision( c, "The run was stopped: the worker was nearly out of memory (" + heapPercent
+      + "% full after garbage collection) and this run, which has no memory limit, held about "
+      + size( c.estimateBytes() ) + ", more than its share of " + size( shareBytes ) + ". Set a memory limit on the "
+      + "pipeline, or run it when the worker is less busy.", SHARE_CODE );
   }
 
   private static Decision overLimit( Candidate c ) {
@@ -262,20 +398,34 @@ final class MemoryGuard {
   /** Starts the guard on this Carte; does nothing when it is off. */
   static synchronized void start( LogChannelInterface log, String setting, TransformationMap transformations,
                                   JobMap jobs ) {
+    start( log, setting, null, null, 1, transformations, jobs );
+  }
+
+  /** Starts the guard with its CWDI-450 settings: the default limit, the check period and the worker's slots. */
+  static synchronized void start( LogChannelInterface log, String setting, String defaultLimitSetting,
+                                  String periodSetting, int workerSlots, TransformationMap transformations,
+                                  JobMap jobs ) {
     stop();
     int guardPercent = percent( setting, log );
     if ( guardPercent == 0 ) {
       log.logBasic( "The memory guard is off (" + PERCENT_SETTING + "=0)" );
       return;
     }
+    long budgetMb = Runtime.getRuntime().maxMemory() / 100 * guardPercent >> 20;
     log.logBasic( "The memory guard stops a run over its own memory limit, or the largest run when the heap is "
-      + guardPercent + "% full after garbage collection" );
+      + guardPercent + "% full after garbage collection; it takes a run only if its limit fits the " + budgetMb
+      + " MB memory budget the runs going leave (checked every " + period( periodSetting ) + " ms"
+      + ( limitBytes( defaultLimitSetting ) > 0 ? ", runs without a limit get " + ( limitBytes( defaultLimitSetting ) >> 20 )
+      + " MB" : "" ) + ")" );
     loop = Executors.newSingleThreadScheduledExecutor( r -> {
       Thread t = new Thread( r, "tray-memory-guard" );
       t.setDaemon( true );
       return t;
     } );
-    loop.scheduleWithFixedDelay( () -> look( log, guardPercent, transformations, jobs ), PERIOD_MS, PERIOD_MS,
+    long period = period( periodSetting );
+    defaultLimitBytes = limitBytes( defaultLimitSetting );
+    slots = Math.max( 1, workerSlots );
+    loop.scheduleWithFixedDelay( () -> look( log, guardPercent, transformations, jobs ), period, period,
       TimeUnit.MILLISECONDS );
     watchedTransformations = transformations;
     watchedJobs = jobs;
@@ -284,6 +434,8 @@ final class MemoryGuard {
 
   static synchronized void stop() {
     activePercent = 0;
+    defaultLimitBytes = 0;
+    resetReservations();
     watchedTransformations = null;
     watchedJobs = null;
     if ( loop != null ) {
@@ -297,8 +449,9 @@ final class MemoryGuard {
       List<Candidate> runs = candidates( transformations, jobs );
       int heap = heapPercent();
       boolean protectAllowed = System.currentTimeMillis() - lastStop >= PAUSE_MS;
-      for ( Decision d : decide( runs, heap, guardPercent, protectAllowed ) ) {
-        if ( stop( d, heap, log ) && d.run().overBy() <= 0 ) {
+      long share = Runtime.getRuntime().maxMemory() / 100 * guardPercent / Math.max( 1, slots );
+      for ( Decision d : decide( runs, heap, guardPercent, share, protectAllowed ) ) {
+        if ( stop( d, heap, log ) && d.protects() ) {
           lastStop = System.currentTimeMillis(); // only a stop that protects the worker starts the pause
         }
       }
@@ -315,7 +468,7 @@ final class MemoryGuard {
       String jobId = t == null ? null : t.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE );
       if ( jobId != null && t.isRunning() && !t.isStopped() && stoppedWhy( t ) == null ) {
         out.add( new Candidate( t, jobId, instant( t.getCurrentDate() ), MemoryEstimate.of( t ),
-          limitBytes( t.getVariable( LIMIT_VARIABLE ) ) ) );
+          limitOr( limitBytes( t.getVariable( LIMIT_VARIABLE ) ), defaultLimitBytes ) ) );
       }
     }
     for ( CarteObjectEntry e : jobs.getJobObjects() ) {
@@ -323,7 +476,7 @@ final class MemoryGuard {
       String jobId = j == null ? null : j.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE );
       if ( jobId != null && j.isActive() && !j.isStopped() && stoppedWhy( j ) == null ) {
         out.add( new Candidate( j, jobId, instant( j.getCurrentDate() ), MemoryEstimate.of( j ),
-          limitBytes( j.getVariable( LIMIT_VARIABLE ) ) ) );
+          limitOr( limitBytes( j.getVariable( LIMIT_VARIABLE ) ), defaultLimitBytes ) ) );
       }
     }
     return out;
@@ -333,6 +486,7 @@ final class MemoryGuard {
   static boolean stop( Decision d, int heapPercent, LogChannelInterface log ) {
     Object run = d.run().run();
     STOPPED.put( run, d.message() );
+    STOPPED_CODE.put( run, d.code() );
     if ( log != null ) {
       // Kettle's log has no warning level; this line starts with WARN so it can be found
       log.logMinimal( "WARN memory guard: stopping Tray job " + d.run().trayJobId() + ": estimate about "
