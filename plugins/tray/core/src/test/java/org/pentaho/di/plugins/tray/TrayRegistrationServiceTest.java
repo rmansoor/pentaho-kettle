@@ -206,6 +206,30 @@ public class TrayRegistrationServiceTest {
     verify( log ).logBasic( "Tray no longer knows this worker; registering again" );
   }
 
+  /**
+   * CWDI-433: while Tray is unreachable, heartbeats are retried no less often than the heartbeat interval, so a worker
+   * reports again soon after Tray is back (its runs, including ones that ended meanwhile) instead of after a long
+   * back-off that outlasts its lease.
+   */
+  @Test
+  public void heartbeatRetriesWaitNoLongerThanTheHeartbeatInterval() throws Exception {
+    AtomicInteger beatNo = new AtomicInteger();
+    tray.onHeartbeat = r -> beatNo.incrementAndGet() <= 5
+      ? new StubTray.Reply( 503, "{\"error\":\"down\"}" )
+      : new StubTray.Reply( 200, "{\"workerState\":\"ONLINE\",\"heartbeatSeconds\":50,\"acceptedSeq\":"
+        + r.body.path( "seq" ).asLong() + "}" );
+    TrayConfig config = config( tray.url(), false );
+    WorkerSnapshot snapshot = new WorkerSnapshot( config, new SlaveServer( "worker-01", "h", "8081", null, null ),
+      () -> runs );
+    // a back-off that alone would wait 1 to 2 s before the first retry
+    service = new TrayRegistrationService( config, snapshot, new TrayClient( config, "10.1-test" ), executor,
+      new Backoff( 2_000, 300_000, new Random( 7 ) ), log, TimeUnit.MILLISECONDS, secretStore );
+    service.start();
+
+    assertTrue( "5 failed beats and a good one within 1.5 s at a 50 ms interval",
+      await( () -> tray.heartbeats().size() >= 6, 1500 ) );
+  }
+
   @Test
   public void anUnreachableTrayIsRetriedAndNeverStopsCarte() throws Exception {
     AtomicInteger attempts = new AtomicInteger();

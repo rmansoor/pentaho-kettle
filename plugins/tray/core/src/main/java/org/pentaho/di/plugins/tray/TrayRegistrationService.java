@@ -438,12 +438,22 @@ public class TrayRegistrationService {
         schedule( this::register, 0, TimeUnit.MILLISECONDS );
       } else {
         failed( "send a heartbeat to", e );
-        nextBeat = schedule( this::heartbeat, backoff.next(), TimeUnit.MILLISECONDS );
+        nextBeat = schedule( this::heartbeat, heartbeatRetryMs(), TimeUnit.MILLISECONDS );
       }
     } catch ( RuntimeException e ) {
       failed( "send a heartbeat to", new TrayClient.TrayException( 0, e.toString(), e ) );
-      nextBeat = schedule( this::heartbeat, backoff.next(), TimeUnit.MILLISECONDS );
+      nextBeat = schedule( this::heartbeat, heartbeatRetryMs(), TimeUnit.MILLISECONDS );
     }
+  }
+
+  /**
+   * How long to wait before retrying a failed heartbeat: the back-off, but never longer than the heartbeat interval
+   * (CWDI-433). A registered worker keeps beating at its interval while Tray is unreachable, so it reports its runs,
+   * including ones that ended meanwhile, within one interval of Tray coming back, and well inside its lease. The
+   * back-off's jitter still spreads the first retries of a fleet that lost Tray at the same moment.
+   */
+  long heartbeatRetryMs() {
+    return Math.min( backoff.next(), Math.max( 1L, heartbeatUnit.toMillis( heartbeatSeconds ) ) );
   }
 
   /** What to do when Tray says this worker id belongs to a worker with another secret. */
