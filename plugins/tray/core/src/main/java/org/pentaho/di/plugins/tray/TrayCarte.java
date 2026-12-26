@@ -65,7 +65,7 @@ public final class TrayCarte {
       // CWDI-444: one run can't take its neighbours down by filling the heap
       MemoryGuard.start( log, System.getenv( MemoryGuard.PERCENT_SETTING ),
         System.getenv( MemoryGuard.DEFAULT_LIMIT_SETTING ), System.getenv( MemoryGuard.PERIOD_SETTING ),
-        running().config().getSlots(), CarteSingleton.getInstance().getTransformationMap(),
+        System.getenv( MemoryGuard.RAMP_SETTING ), running().config().getSlots(), CarteSingleton.getInstance().getTransformationMap(),
         CarteSingleton.getInstance().getJobMap() );
     }
   }

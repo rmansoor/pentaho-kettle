@@ -119,7 +119,7 @@ final class MemoryGuard {
   static final int RETRY_AFTER_SECONDS = 15;
 
   /** Why the worker doesn't take this run now, or null (CWDI-445, CWDI-450). Replaced in tests. */
-  static volatile java.util.function.Function<TrayRunRequest, String> admission = MemoryGuard::admit;
+  static volatile java.util.function.Function<TrayRunRequest, Refusal> admission = MemoryGuard::admission;
 
   /** The default limit for runs without one, in bytes; 0 when unset (CWDI-450). */
   private static volatile long defaultLimitBytes;
@@ -129,10 +129,15 @@ final class MemoryGuard {
   private static final Map<String, long[]> RESERVED = new java.util.HashMap<>();
 
   /** Why this worker doesn't take the run now, or null: its heap (CWDI-445) or its memory budget (CWDI-450). */
-  static String admit( TrayRunRequest run ) {
+  /** Why the worker doesn't take a run now, and when to ask again (CWDI-445, CWDI-450, CWDI-453). */
+  record Refusal( String message, int retryAfterSeconds ) {
+  }
+
+  /** Why this worker doesn't take the run now, or null: its heap (CWDI-445), its pace (CWDI-453) or its budget (CWDI-450). */
+  static Refusal admission( TrayRunRequest run ) {
     String high = refusal();
     if ( high != null ) {
-      return high;
+      return new Refusal( high, RETRY_AFTER_SECONDS );
     }
     int guard = activePercent;
     TransformationMap t = watchedTransformations;
@@ -143,13 +148,70 @@ final class MemoryGuard {
     try {
       long budget = Runtime.getRuntime().maxMemory() / 100 * guard;
       long share = budget / Math.max( 1, slots );
+      boolean limitless = run.memoryLimitMb <= 0 && defaultLimitBytes <= 0;
       long need = run.memoryLimitMb > 0 ? (long) run.memoryLimitMb << 20 : limitOr( defaultLimitBytes, share );
       long now = System.currentTimeMillis();
-      return admit( run.trayJobId, need, candidates( t, j ), unwinding( now )[ 0 ], budget, share, now );
+      List<Candidate> going = candidates( t, j );
+      long unwound = unwinding( now )[ 0 ];
+      synchronized ( MemoryGuard.class ) {
+        long wait = limitless ? rampWait( now, rampMs, periodMs ) : 0;
+        if ( wait > 0 ) {
+          return new Refusal( "this worker starts runs without a memory limit a little apart, so it can see how much "
+            + "each needs before taking the next; it takes this run in about " + ( ( wait + 999 ) / 1000 ) + " s",
+            (int) Math.max( 1, ( wait + 999 ) / 1000 ) );
+        }
+        String why = admit( run.trayJobId, need, going, unwound, budget, share, now );
+        if ( why != null ) {
+          return new Refusal( why, RETRY_AFTER_SECONDS );
+        }
+        if ( limitless ) {
+          rampStarted( now );
+        }
+        return null;
+      }
     } catch ( RuntimeException | LinkageError e ) {
       return null; // never refuse because the guard itself failed
     }
   }
+
+  /** How long runs without a limit are watched before the next may start sooner than a check apart, in ms (CWDI-453). */
+  static final String RAMP_SETTING = "TRAY_MEMORY_RAMP_MS";
+  static final long RAMP_MS = 3_000;
+  private static volatile long rampMs = RAMP_MS;
+  private static volatile long periodMs = PERIOD_MS;
+  /** When runs without a limit were taken, within the ramp (CWDI-453). */
+  private static final java.util.ArrayDeque<Long> RAMP_STARTS = new java.util.ArrayDeque<>();
+
+  /**
+   * How long a run without a limit must wait before this worker takes it, in ms; 0 for now (CWDI-453). While another
+   * run without a limit was taken less than {@code rampMs} ago, they are taken at most one per {@code periodMs}: each
+   * grows before the guard's next look, and the budget then counts it at what it holds.
+   */
+  static synchronized long rampWait( long nowMs, long rampMs, long periodMs ) {
+    RAMP_STARTS.removeIf( at -> nowMs - at >= rampMs );
+    if ( rampMs <= 0 || RAMP_STARTS.isEmpty() ) {
+      return 0;
+    }
+    return Math.max( 0, periodMs - ( nowMs - RAMP_STARTS.peekLast() ) );
+  }
+
+  static synchronized void rampStarted( long nowMs ) {
+    RAMP_STARTS.addLast( nowMs );
+  }
+
+  static synchronized void resetRamp() {
+    RAMP_STARTS.clear();
+  }
+
+  /** The ramp in ms from its setting: {@link #RAMP_MS} when unset or unreadable, 0 for off. */
+  static long ramp( String value ) {
+    try {
+      return value == null || value.isBlank() ? RAMP_MS : Math.max( 0, Long.parseLong( value.trim() ) );
+    } catch ( NumberFormatException e ) {
+      return RAMP_MS;
+    }
+  }
+
 
   /**
    * Admits the run if what the runs going count for, with those admitted and not yet going, leaves room for
@@ -466,13 +528,13 @@ final class MemoryGuard {
   /** Starts the guard on this Carte; does nothing when it is off. */
   static synchronized void start( LogChannelInterface log, String setting, TransformationMap transformations,
                                   JobMap jobs ) {
-    start( log, setting, null, null, 1, transformations, jobs );
+    start( log, setting, null, null, null, 1, transformations, jobs );
   }
 
   /** Starts the guard with its CWDI-450 settings: the default limit, the check period and the worker's slots. */
   static synchronized void start( LogChannelInterface log, String setting, String defaultLimitSetting,
-                                  String periodSetting, int workerSlots, TransformationMap transformations,
-                                  JobMap jobs ) {
+                                  String periodSetting, String rampSetting, int workerSlots,
+                                  TransformationMap transformations, JobMap jobs ) {
     stop();
     int guardPercent = percent( setting, log );
     if ( guardPercent == 0 ) {
@@ -484,13 +546,17 @@ final class MemoryGuard {
       + guardPercent + "% full after garbage collection; it takes a run only if its limit fits the " + budgetMb
       + " MB memory budget the runs going leave (checked every " + period( periodSetting ) + " ms"
       + ( limitBytes( defaultLimitSetting ) > 0 ? ", runs without a limit get " + ( limitBytes( defaultLimitSetting ) >> 20 )
-      + " MB" : "" ) + ")" );
+      + " MB" : "" ) + ( ramp( rampSetting ) > 0 ? ", runs without a limit start at least " + period( periodSetting )
+      + " ms apart while one is under " + ramp( rampSetting ) + " ms old" : "" ) + ")" );
     loop = Executors.newSingleThreadScheduledExecutor( r -> {
       Thread t = new Thread( r, "tray-memory-guard" );
       t.setDaemon( true );
       return t;
     } );
     long period = period( periodSetting );
+    periodMs = period;
+    rampMs = ramp( rampSetting );
+    resetRamp();
     defaultLimitBytes = limitBytes( defaultLimitSetting );
     slots = Math.max( 1, workerSlots );
     loop.scheduleWithFixedDelay( () -> look( log, guardPercent, transformations, jobs ), period, period,
@@ -502,6 +568,7 @@ final class MemoryGuard {
 
   static synchronized void stop() {
     activePercent = 0;
+    resetRamp();
     defaultLimitBytes = 0;
     resetReservations();
     watchedTransformations = null;

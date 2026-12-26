@@ -476,4 +476,35 @@ public class MemoryGuardTest {
       MemoryGuard.resetPause();
     }
   }
+
+  // ---- CWDI-453: runs without a limit start a little apart, so each shows its size before the next.
+
+  @Test
+  public void runsWithoutALimitStartAtMostOnePerCheckWhileAnotherIsYoung() {
+    MemoryGuard.resetRamp();
+    try {
+      assertEquals( "the first starts now", 0, MemoryGuard.rampWait( 10_000, 3_000, 1_000 ) );
+      MemoryGuard.rampStarted( 10_000 );
+      assertEquals( "the next waits for the guard's next look", 1_000, MemoryGuard.rampWait( 10_000, 3_000, 1_000 ) );
+      assertEquals( 400, MemoryGuard.rampWait( 10_600, 3_000, 1_000 ) );
+      assertEquals( 0, MemoryGuard.rampWait( 11_000, 3_000, 1_000 ) );
+      MemoryGuard.rampStarted( 11_000 );
+      MemoryGuard.rampStarted( 12_000 );
+      assertEquals( 1_000, MemoryGuard.rampWait( 12_000, 3_000, 1_000 ) );
+      assertEquals( "all three are over 3 s old: no wait", 0, MemoryGuard.rampWait( 15_000, 3_000, 1_000 ) );
+      MemoryGuard.rampStarted( 20_000 );
+      assertEquals( "0 turns the ramp off", 0, MemoryGuard.rampWait( 20_000, 0, 1_000 ) );
+    } finally {
+      MemoryGuard.resetRamp();
+    }
+  }
+
+  @Test
+  public void theRampSettingIsReadSafely() {
+    assertEquals( 3_000, MemoryGuard.ramp( null ) );
+    assertEquals( 5_000, MemoryGuard.ramp( "5000" ) );
+    assertEquals( 0, MemoryGuard.ramp( "0" ) );
+    assertEquals( 0, MemoryGuard.ramp( "-4" ) );
+    assertEquals( 3_000, MemoryGuard.ramp( "soon" ) );
+  }
 }

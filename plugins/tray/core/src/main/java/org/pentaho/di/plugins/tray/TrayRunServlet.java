@@ -144,12 +144,12 @@ public class TrayRunServlet extends BaseHttpServlet implements CartePluginInterf
         error( "server_runs_only", "this worker takes runs of the Pentaho Server only" ) );
       return;
     }
-    String memoryHigh = MemoryGuard.admission.apply( run );
+    MemoryGuard.Refusal memoryHigh = MemoryGuard.admission.apply( run );
     if ( memoryHigh != null ) {
       // CWDI-445: Tray leaves this worker alone for a while and gives the job to another; the try doesn't count.
-      Map<String, Object> answer = error( "memory_high", memoryHigh );
-      answer.put( "retryAfterSeconds", MemoryGuard.RETRY_AFTER_SECONDS );
-      logBasic( "Tray job " + run.trayJobId + " refused: " + memoryHigh );
+      Map<String, Object> answer = error( "memory_high", memoryHigh.message() );
+      answer.put( "retryAfterSeconds", memoryHigh.retryAfterSeconds() );
+      logBasic( "Tray job " + run.trayJobId + " refused: " + memoryHigh.message() );
       reply( response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, answer );
       return;
     }
