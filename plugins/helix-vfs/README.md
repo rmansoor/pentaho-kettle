@@ -53,13 +53,28 @@ show a secret.
 | Azure | Account key; SAS token; service principal (Microsoft Entra ID) | **Endpoint** is only needed for Azurite or a sovereign cloud. |
 | Google Cloud Storage | Service account key (the JSON file's content) | **Endpoint** is only needed for an emulator. |
 
-### Where the secrets are kept
+### Secret fields
 
 On a desktop, connections are saved in PDI's metastore (`~/.pentaho/metastore` unless `PENTAHO_METASTORE_FOLDER`
-says otherwise), like every other PDI connection. The secrets are written with **PDI's standard password encoder**.
-That encoding **is obfuscation, not encryption**: anyone who can read the metastore files and knows PDI's encoder can
-recover the secret, just as with PDI's database passwords. Protect the metastore folder with file permissions, or
-use a sign-in method without a stored secret (default credentials or IAM role on S3).
+says otherwise), like every other PDI connection, each secret in a field of its own. A secret field takes:
+
+- **A variable**, such as `${AWS_SECRET_KEY}`. It is saved as written, and resolved when the connection is used, in
+  the variables of the transformation or job that uses it: a parameter, a variable that the **Load Secrets** job entry
+  sets, `kettle.properties`, or the environment. A run where the variable isn't set fails with
+  "the variable in '<field>' is not set here".
+- **The secret itself**, only when PDI's **AES password encoder** is on. Without it the dialog doesn't save the
+  connection and says what to do instead.
+
+To turn on the AES encoder, for Spoon, Pan, Kitchen and Carte alike:
+1. In `data-integration/classes/kettle-password-encoder-plugins.xml`, list the AES encoder (it is there, commented out).
+2. In `kettle.properties`: `KETTLE_PASSWORD_ENCODER_PLUGIN=AES`, and `KETTLE_AES_KEY_FILE=<a file only PDI's users can
+   read, holding a key of 16, 24 or 32 bytes>`. Every PDI that uses the connections needs the same key.
+
+A connection saved by an earlier version of this plugin still works. Its dialog says so; save it again to store its
+secrets as described here.
+
+PDI keeps one file system per connection: its secrets are resolved when the first run opens it, and kept until PDI
+closes it (when PDI stops).
 
 Secrets never go into a `.ktr` or `.kjb`, and they never appear in PDI's log or in error messages.
 

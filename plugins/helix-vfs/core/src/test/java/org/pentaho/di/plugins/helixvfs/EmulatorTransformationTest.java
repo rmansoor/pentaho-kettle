@@ -149,22 +149,32 @@ public class EmulatorTransformationTest {
     }
   }
 
+  /**
+   * Saves the connection with each secret as a variable (as a user without PDI's AES password encoder does). The
+   * variables are set on the runs only, as the Load Secrets job entry sets them for its job: the run resolves them.
+   */
   private static void save( String name, String type, String container, String auth, Map<String, String> settings,
                             Map<String, String> secrets ) {
+    Map<String, String> references = new java.util.LinkedHashMap<>();
+    secrets.forEach( ( k, v ) -> {
+      String variable = "HELIXVFS_E2E_" + name.toUpperCase() + "_" + k.toUpperCase();
+      Pipelines.RUN_VARIABLES.put( variable, v );
+      references.put( k, "${" + variable + "}" );
+    } );
     CloudStorageDetails d = new CloudStorageDetails();
     d.setName( name );
     d.setStorageType( type );
     d.setContainer( container );
     d.setAuthMethod( auth );
     d.settingsMap( settings );
-    d.secretsMap( secrets );
+    d.secretsMap( references );
     assertEquals( List.of(), CloudStorageConnectionProvider.problems( d ) );
     connections.save( d );
   }
 
   private void put( String connection, String path, String content ) throws Exception {
     CloudStorageDetails d = (CloudStorageDetails) connections.getConnectionDetails( CloudStorageDetails.TYPE, connection );
-    try ( VfsClient c = StorageTypes.of( d.getStorageType() ).orElseThrow().open( d.toVfsConnection(), d.secretsMap() ) ) {
+    try ( VfsClient c = StorageTypes.of( d.getStorageType() ).orElseThrow().open( d.toVfsConnection(), SecretStorage.resolve( d.secretsMap(), Pipelines.runVariables() ) ) ) {
       byte[] b = content.getBytes( StandardCharsets.UTF_8 );
       c.write( VfsPath.of( path ), new ByteArrayInputStream( b ), b.length, "text/csv", true );
     }
@@ -172,7 +182,7 @@ public class EmulatorTransformationTest {
 
   private String get( String connection, String path ) throws Exception {
     CloudStorageDetails d = (CloudStorageDetails) connections.getConnectionDetails( CloudStorageDetails.TYPE, connection );
-    try ( VfsClient c = StorageTypes.of( d.getStorageType() ).orElseThrow().open( d.toVfsConnection(), d.secretsMap() );
+    try ( VfsClient c = StorageTypes.of( d.getStorageType() ).orElseThrow().open( d.toVfsConnection(), SecretStorage.resolve( d.secretsMap(), Pipelines.runVariables() ) );
           InputStream in = c.read( VfsPath.of( path ) ) ) {
       return new String( in.readAllBytes(), StandardCharsets.UTF_8 ).replace( "\r\n", "\n" );
     }

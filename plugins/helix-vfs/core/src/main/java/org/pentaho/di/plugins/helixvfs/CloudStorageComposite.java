@@ -35,7 +35,8 @@ import java.util.Map;
 /**
  * The details part of PDI's connection dialog for a cloud storage connection. The fields come from the chosen
  * provider ({@link VfsProvider#fields()}), so a provider the library adds later needs no change here. Secret fields
- * are masked; what is typed goes into the details at once, and PDI encrypts the secrets when it saves.
+ * are masked; what is typed goes into the details at once. A secret may be a variable; one typed in is refused
+ * without PDI's AES password encoder ({@link #validate()}, {@link SecretStorage}).
  */
 public class CloudStorageComposite implements VFSDetailsComposite {
 
@@ -75,7 +76,19 @@ public class CloudStorageComposite implements VFSDetailsComposite {
     layout.marginHeight = Const.FORM_MARGIN;
     parent.setLayout( layout );
 
-    Label type = label( parent, "Storage", null );
+    Control top = null;
+    if ( details.hasEarlierSecrets() ) {
+      Label notice = new Label( parent, SWT.LEFT | SWT.WRAP );
+      notice.setText( SecretStorage.EARLIER_NOTICE );
+      FormData nd = new FormData();
+      nd.left = new FormAttachment( 0, 0 );
+      nd.top = new FormAttachment( 0, Const.MARGIN );
+      nd.width = WIDTH;
+      notice.setLayoutData( nd );
+      look( notice );
+      top = notice;
+    }
+    Label type = label( parent, "Storage", top );
     wType = new CCombo( parent, SWT.BORDER | SWT.READ_ONLY );
     for ( VfsProvider p : providers ) {
       wType.add( p.label() );
@@ -208,6 +221,16 @@ public class CloudStorageComposite implements VFSDetailsComposite {
         }
         fieldControls.put( f.name(), c );
         above = c;
+      }
+      if ( p.fields().stream().anyMatch( f -> f.secret() && f.appliesTo( details.getAuthMethod() ) ) ) {
+        Label hint = new Label( wFields, SWT.LEFT | SWT.WRAP );
+        hint.setText( SecretStorage.HINT );
+        FormData hd = new FormData();
+        hd.left = new FormAttachment( 0, 0 );
+        hd.top = above == null ? new FormAttachment( 0, Const.MARGIN ) : new FormAttachment( above, Const.MARGIN * 2 );
+        hd.width = WIDTH;
+        hint.setLayoutData( hd );
+        look( hint );
       }
     }
     wFields.layout( true, true );

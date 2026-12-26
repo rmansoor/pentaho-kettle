@@ -23,6 +23,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class CloudStorageDetailsTest {
@@ -50,9 +51,26 @@ public class CloudStorageDetailsTest {
   }
 
   @Test
-  public void theSecretsFieldIsEncryptedByPdiAndTheSettingsAreNot() throws Exception {
-    assertNotNull( CloudStorageDetails.class.getDeclaredField( "secrets" ).getAnnotation( Encrypted.class ) );
+  public void eachSecretIsAnEncryptedFieldOfItsOwnAndTheSettingsAreNot() throws Exception {
+    for ( String name : CloudStorageDetails.SECRET_NAMES ) {
+      assertNotNull( name, CloudStorageDetails.class.getDeclaredField( name ).getAnnotation( Encrypted.class ) );
+    }
+    // the earlier JSON value: decoded by the class itself, never written
+    assertNull( CloudStorageDetails.class.getDeclaredField( "secrets" ).getAnnotation( Encrypted.class ) );
     assertNull( CloudStorageDetails.class.getDeclaredField( "settings" ).getAnnotation( Encrypted.class ) );
+  }
+
+  @Test
+  public void settingTheSecretsPutsEachInItsFieldAndDropsTheEarlierJson() {
+    CloudStorageDetails d = s3( "sales" );
+    d.setSecrets( "{\"secretKey\":\"earlier\"}" );
+    assertTrue( d.hasEarlierSecrets() );
+    assertEquals( Map.of( "secretKey", SECRET ), d.secretsMap() );   // its own field wins
+    d.secretsMap( Map.of( "secretKey", SECRET, "sessionToken", "token-value-1234" ) );
+    assertFalse( d.hasEarlierSecrets() );
+    assertEquals( SECRET, d.getSecretKey() );
+    assertEquals( "token-value-1234", d.getSessionToken() );
+    assertThrows( IllegalArgumentException.class, () -> d.secretsMap( Map.of( "password", "x" ) ) );
   }
 
   @Test

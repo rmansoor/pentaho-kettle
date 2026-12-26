@@ -30,6 +30,8 @@ import org.pentaho.di.plugins.helixvfs.server.ServerMode;
 
 import java.util.Collection;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
@@ -130,12 +132,28 @@ public final class VfscFileProvider implements FileProvider, VfsComponent {
   @Override
   public FileObject findFile( FileObject baseFile, String uri, FileSystemOptions options ) throws FileSystemException {
     GrantStorage.Routed r = route( options );
+    record( uri, options );
     return r.provider().findFile( baseFile, uri, r.options() );
   }
+
+  /** Records the variables of whatever opens {@code uri}: a desktop connection's references resolve in them. */
+  private static void record( String uri, FileSystemOptions options ) {
+    Object space = options == null ? null : KettleGenericFileSystemConfigBuilder.getInstance().getVariableSpace( options );
+    if ( space instanceof VariableSpace && uri != null ) {
+      Matcher m = CONNECTION.matcher( uri );
+      if ( m.find() ) {
+        PdiConnectionResolver.opened( m.group( 1 ), (VariableSpace) space );
+      }
+    }
+  }
+
+  /** The connection's name in {@code vfsc://<name>/...}. */
+  private static final Pattern CONNECTION = Pattern.compile( "^vfsc://([^/?#]+)" );
 
   @Override
   public FileObject createFileSystem( String scheme, FileObject file, FileSystemOptions options ) throws FileSystemException {
     GrantStorage.Routed r = route( options );
+    record( file.getName().getURI(), options );
     return r.provider().createFileSystem( scheme, file, r.options() );
   }
 
