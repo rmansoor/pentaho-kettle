@@ -229,7 +229,8 @@ public class WorkerSnapshotTest {
       Map<String, Object> r = snapshot.registration();
       assertEquals( "2026-12-25T20:00:00Z", r.get( "startedAt" ) );
       assertEquals( note, r.get( "restart" ) );
-      assertTrue( ( (List<?>) r.get( "capabilities" ) ).contains( "worker-restart" ) );
+      // Offered only when this Carte lets Tray's signed call through (WebServer.TRAY_PATHS)
+      assertEquals( TrayRestartServlet.servedHere(), ( (List<?>) r.get( "capabilities" ) ).contains( "worker-restart" ) );
     } finally {
       WorkerSnapshot.restarted( null, null );
     }
