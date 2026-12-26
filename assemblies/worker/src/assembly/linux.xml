@@ -1,0 +1,98 @@
+<!-- ******************************************************************************
+ *
+ * Pentaho
+ *
+ * Copyright (C) 2026 by Pentaho Canada Inc. : http://www.pentaho.com
+ *
+ * Use of this software is governed by the Business Source License included
+ * in the LICENSE.TXT file.
+ *
+ * Change Date: 2030-06-15
+ ******************************************************************************* -->
+<!-- CWDI-461: helix-worker-<version>-linux.zip. Carte with the Tray plugin under data-integration/, without Spoon's
+     desktop parts, the samples or the stock Carte login; worker.sh, worker.properties and the systemd service on top. -->
+<assembly xmlns="http://maven.apache.org/ASSEMBLY/2.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/ASSEMBLY/2.0.0 http://maven.apache.org/xsd/assembly-2.0.0.xsd">
+  <id>linux</id>
+  <formats>
+    <format>zip</format>
+  </formats>
+  <includeBaseDirectory>true</includeBaseDirectory>
+  <baseDirectory>helix-worker</baseDirectory>
+  <fileSets>
+    <fileSet>
+      <directory>src/main/worker/linux</directory>
+      <outputDirectory>.</outputDirectory>
+      <includes>
+        <include>*.sh</include>
+      </includes>
+      <fileMode>0755</fileMode>
+      <lineEnding>unix</lineEnding>
+    </fileSet>
+    <fileSet>
+      <directory>src/main/worker/linux</directory>
+      <outputDirectory>.</outputDirectory>
+      <excludes>
+        <exclude>*.sh</exclude>
+      </excludes>
+      <fileMode>0644</fileMode>
+      <lineEnding>unix</lineEnding>
+    </fileSet>
+    <fileSet>
+      <directory>src/main/notices</directory>
+      <outputDirectory>.</outputDirectory>
+      <includes>
+        <include>THIRD-PARTY-NOTICES.txt</include>
+      </includes>
+      <fileMode>0644</fileMode>
+    </fileSet>
+    <!-- empty work/ and logs/, written by the worker's own user -->
+    <fileSet>
+      <directory>src/main/worker/empty</directory>
+      <outputDirectory>work</outputDirectory>
+      <excludes><exclude>**/*</exclude></excludes>
+      <directoryMode>0750</directoryMode>
+    </fileSet>
+    <fileSet>
+      <directory>src/main/worker/empty</directory>
+      <outputDirectory>logs</outputDirectory>
+      <excludes><exclude>**/*</exclude></excludes>
+      <directoryMode>0750</directoryMode>
+    </fileSet>
+  </fileSets>
+  <dependencySets>
+    <dependencySet>
+      <includes>
+        <include>org.pentaho.di:pdi-static:zip</include>
+        <include>org.pentaho.di:pdi-libs:zip</include>
+        <include>org.pentaho.di:pdi-plugins:zip</include>
+      </includes>
+      <unpack>true</unpack>
+      <unpackOptions>
+        <excludes>
+          <!-- Spoon's desktop parts, and the stock Carte login: worker.sh makes a random one -->
+          <exclude>Spoon.bat</exclude>
+          <exclude>Spoon.app/**</exclude>
+          <exclude>Kitchen.bat</exclude>
+          <exclude>Pan.bat</exclude>
+          <exclude>Carte.bat</exclude>
+          <exclude>*.bat</exclude>
+          <exclude>*.command</exclude>
+          <exclude>pwd/**</exclude>
+        </excludes>
+      </unpackOptions>
+      <outputDirectory>data-integration</outputDirectory>
+      <useTransitiveDependencies>false</useTransitiveDependencies>
+      <useProjectArtifact>false</useProjectArtifact>
+    </dependencySet>
+    <dependencySet>
+      <includes>
+        <include>pentaho:pentaho-application-launcher</include>
+      </includes>
+      <outputDirectory>data-integration/launcher</outputDirectory>
+      <outputFileNameMapping>launcher.jar</outputFileNameMapping>
+      <useTransitiveDependencies>false</useTransitiveDependencies>
+      <useProjectArtifact>false</useProjectArtifact>
+    </dependencySet>
+  </dependencySets>
+</assembly>

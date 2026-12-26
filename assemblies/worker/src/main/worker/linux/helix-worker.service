@@ -1,0 +1,28 @@
+# Helix worker as a systemd service. install-service.sh writes it to /etc/systemd/system with @DIR@ filled in.
+[Unit]
+Description=Helix worker (Carte with the Tray plugin)
+After=network-online.target
+Wants=network-online.target
+# Always start it again, however often it stops (running out of memory included).
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=helix-worker
+Group=helix-worker
+WorkingDirectory=@DIR@/work
+ExecStart=@DIR@/worker.sh
+Restart=always
+RestartSec=5
+# Carte finishes or hands back its runs on SIGTERM (TRAY_SHUTDOWN_WAIT_SECONDS); 143 is that clean stop.
+SuccessExitStatus=143
+TimeoutStopSec=120
+StandardOutput=append:@DIR@/logs/worker.log
+StandardError=append:@DIR@/logs/worker.log
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

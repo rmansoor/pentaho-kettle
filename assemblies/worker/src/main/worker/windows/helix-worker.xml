@@ -1,0 +1,24 @@
+<!-- The helix-worker Windows service, run by helix-worker.exe (WinSW). install-service.bat installs it. -->
+<service>
+  <id>helix-worker</id>
+  <name>Helix worker</name>
+  <description>Helix worker: Carte with the Tray plugin.</description>
+  <executable>%BASE%\worker.bat</executable>
+  <workingdirectory>%BASE%\work</workingdirectory>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <!-- Its own virtual account, NT SERVICE\helix-worker: no password, no interactive logon. -->
+  <serviceaccount>
+    <domain>NT SERVICE</domain>
+    <user>helix-worker</user>
+  </serviceaccount>
+  <!-- Always start it again, however often it stops (running out of memory included). -->
+  <onfailure action="restart" delay="5 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>120 sec</stoptimeout>
+  <logpath>%BASE%\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+</service>

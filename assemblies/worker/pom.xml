@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ******************************************************************************
+ *
+ * Pentaho
+ *
+ * Copyright (C) 2026 by Pentaho Canada Inc. : http://www.pentaho.com
+ *
+ * Use of this software is governed by the Business Source License included
+ * in the LICENSE.TXT file.
+ *
+ * Change Date: 2030-06-15
+ ******************************************************************************* -->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!-- CWDI-461: the worker package, Carte with the Tray plugin, start scripts and service files, one zip per platform. -->
+  <artifactId>helix-worker</artifactId>
+  <packaging>pom</packaging>
+
+  <name>Helix worker package</name>
+
+  <parent>
+    <artifactId>pdi-assemblies</artifactId>
+    <groupId>org.pentaho.di</groupId>
+    <version>11.1.0.0-SNAPSHOT</version>
+  </parent>
+
+  <properties>
+    <pentaho-launcher.version>11.1.0.0-SNAPSHOT</pentaho-launcher.version>
+    <!-- The Windows service wrapper: WinSW, MIT licence (src/main/notices). Fetched from its GitHub release and
+         checked against this SHA-256; the build fails on a mismatch. -->
+    <winsw.version>2.15.0</winsw.version>
+    <winsw.url>https://github.com/winsw/winsw/releases/download/v${winsw.version}/WinSW-x64.exe</winsw.url>
+    <winsw.sha256>224bc2a25e9a7897cd465fa77e1e042d8fe317e48ab45c6f8ae1f15452f8f99a</winsw.sha256>
+    <winsw.dir>${project.build.directory}/winsw-${winsw.version}</winsw.dir>
+    <!-- -Dworker.windows.skip=true builds the Linux zip only (no WinSW download) -->
+    <worker.windows.skip>false</worker.windows.skip>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.pentaho.di</groupId>
+      <artifactId>pdi-static</artifactId>
+      <version>${project.version}</version>
+      <type>zip</type>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.pentaho.di</groupId>
+      <artifactId>pdi-plugins</artifactId>
+      <version>${project.version}</version>
+      <type>zip</type>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.pentaho.di</groupId>
+      <artifactId>pdi-libs</artifactId>
+      <version>${project.version}</version>
+      <type>zip</type>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+    <dependency>
+      <groupId>pentaho</groupId>
+      <artifactId>pentaho-application-launcher</artifactId>
+      <version>${pentaho-launcher.version}</version>
+      <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-assembly-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>linux</id>
+            <phase>package</phase>
+            <goals>
+              <goal>single</goal>
+            </goals>
+            <configuration>
+              <descriptors>
+                <descriptor>src/assembly/linux.xml</descriptor>
+              </descriptors>
+              <appendAssemblyId>true</appendAssemblyId>
+            </configuration>
+          </execution>
+          <execution>
+            <id>windows</id>
+            <phase>package</phase>
+            <goals>
+              <goal>single</goal>
+            </goals>
+            <configuration>
+              <skipAssembly>${worker.windows.skip}</skipAssembly>
+              <descriptors>
+                <descriptor>src/assembly/windows.xml</descriptor>
+              </descriptors>
+              <appendAssemblyId>true</appendAssemblyId>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>winsw</id>
+            <phase>prepare-package</phase>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <configuration>
+              <skip>${worker.windows.skip}</skip>
+              <target>
+                <mkdir dir="${winsw.dir}"/>
+                <get src="${winsw.url}" dest="${winsw.dir}/helix-worker.exe" skipexisting="true"/>
+                <condition property="winsw.ok">
+                  <checksum file="${winsw.dir}/helix-worker.exe" algorithm="SHA-256" property="${winsw.sha256}"/>
+                </condition>
+                <fail unless="winsw.ok"
+                      message="WinSW ${winsw.version} from ${winsw.url} does not match SHA-256 ${winsw.sha256}; delete ${winsw.dir} and check the release"/>
+              </target>
+            </configuration>
+          </execution>
+          <execution>
+            <!-- CWDI-461: the built zips are checked, so a stale or wrong part fails the build -->
+            <id>check-zips</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <configuration>
+              <target>
+                <property name="zip.linux" value="${project.build.directory}/${project.artifactId}-${project.version}-linux.zip"/>
+                <property name="zip.windows" value="${project.build.directory}/${project.artifactId}-${project.version}-windows.zip"/>
+                <property name="check.dir" value="${project.build.directory}/zip-check"/>
+                <delete dir="${check.dir}"/>
+
+                <unzip src="${zip.linux}" dest="${check.dir}/linux"/>
+                <property name="l" value="${check.dir}/linux/helix-worker"/>
+                <fail message="linux zip: data-integration/carte.sh has no out-of-memory marker (CWDI-451)">
+                  <condition><not><resourcecontains resource="${l}/data-integration/carte.sh" substring="tray.oom.marker"/></not></condition>
+                </fail>
+                <fail message="linux zip: no Tray plugin in data-integration/plugins/pentaho-tray-plugin">
+                  <condition><not><available file="${l}/data-integration/plugins/pentaho-tray-plugin" type="dir"/></not></condition>
+                </fail>
+                <fail message="linux zip: a stock Carte login (data-integration/pwd) is in the package">
+                  <condition><available file="${l}/data-integration/pwd" type="dir"/></condition>
+                </fail>
+                <loadfile property="props.linux" srcFile="${l}/worker.properties"/>
+                <fail message="linux zip: worker.properties must ship tray.token commented out">
+                  <condition><or>
+                    <matches string="${props.linux}" pattern="(?m)^[ \t]*tray\.token[ \t]*[=:]"/>
+                    <not><matches string="${props.linux}" pattern="(?m)^# tray\.token ="/></not>
+                  </or></condition>
+                </fail>
+
+              </target>
+            </configuration>
+          </execution>
+          <execution>
+            <id>check-windows-zip</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <configuration>
+              <skip>${worker.windows.skip}</skip>
+              <target>
+                <property name="check.dir" value="${project.build.directory}/zip-check"/>
+                <unzip src="${project.build.directory}/${project.artifactId}-${project.version}-windows.zip" dest="${check.dir}/windows"/>
+                <property name="w" value="${check.dir}/windows/helix-worker"/>
+                <fail message="windows zip: helix-worker.exe is not WinSW ${winsw.version} (SHA-256 ${winsw.sha256})">
+                  <condition><not><checksum file="${w}/helix-worker.exe" algorithm="SHA-256" property="${winsw.sha256}"/></not></condition>
+                </fail>
+                <fail message="windows zip: data-integration/Carte.bat has no out-of-memory marker (CWDI-451)">
+                  <condition><not><resourcecontains resource="${w}/data-integration/Carte.bat" substring="tray.oom.marker"/></not></condition>
+                </fail>
+                <fail message="windows zip: no Tray plugin in data-integration/plugins/pentaho-tray-plugin">
+                  <condition><not><available file="${w}/data-integration/plugins/pentaho-tray-plugin" type="dir"/></not></condition>
+                </fail>
+                <fail message="windows zip: a stock Carte login (data-integration/pwd) is in the package">
+                  <condition><available file="${w}/data-integration/pwd" type="dir"/></condition>
+                </fail>
+                <loadfile property="props.windows" srcFile="${w}/worker.properties"/>
+                <fail message="windows zip: worker.properties must ship tray.token commented out">
+                  <condition><or>
+                    <matches string="${props.windows}" pattern="(?m)^[ \t]*tray\.token[ \t]*[=:]"/>
+                    <not><matches string="${props.windows}" pattern="(?m)^# tray\.token ="/></not>
+                  </or></condition>
+                </fail>
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
