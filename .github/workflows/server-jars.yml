@@ -138,6 +138,9 @@ jobs:
             -DgroupId=pentaho -DartifactId=metastore -Dversion=11.1.0.0-SNAPSHOT -Dclassifier=tests -Dpackaging=jar \
             -DgeneratePom=false
 
+      # "install", not "verify": the PDI core plugins' tests below need kettle-engine's test jar, which no registry has.
+      # It used to be in the Maven cache, but "Clean the Maven repository for the cache" drops what a build installed,
+      # and kettle-ui-swt's step installs kettle-engine, so a cache saved after it has no test jar (run 51952954745).
       # Build and test kettle-engine and the PUR plugin in one reactor, so the PUR plugin's tests run against the
       # patched engine, as on the server. Both build against the rest of Kettle (kettle-core included) from the
       # registry, the jars the server runs. Not "-am": that would rebuild the whole Kettle reactor.
@@ -145,10 +148,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          .github/ci-mvn.sh -B -ntp -pl engine,plugins/pur/core verify
+          .github/ci-mvn.sh -B -ntp -pl engine,plugins/pur/core install
 
       # CWBA-689: the server's PDI core plugins zip, built here so it carries this branch's Guava (pentaho-kettle#7) and
-      # the server takes it as it is. Its own modules and tests; the rest of Kettle from the registry, as above.
+      # the server takes it as it is. Its own modules and tests, on the kettle-engine built above (the server's); the
+      # rest of Kettle from the registry, as above.
       # The streaming JMS and MQTT zips aren't built here yet: they need pentaho-metaverse-api, which no registry we
       # use has.
       - name: Build and test the server's PDI core plugins zip

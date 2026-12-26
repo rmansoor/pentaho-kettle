@@ -450,4 +450,157 @@ public class TrayRegistrationServiceTest {
     Thread.sleep( TrayRegistrationService.END_BEAT_WAIT_MS + 500 );
     assertEquals( 1, tray.heartbeats().size() );
   }
+
+  // ---- CWDI-366: keeping this worker's plugins in step
+
+  @Test
+  public void thePluginsInTheAckReachTheAgentTheDownloadCarriesTheSecretAndTheNextBeatSaysHowItWent()
+    throws Exception {
+    byte[] pkg = "the cdc-plugin 1.3.0 package".getBytes( java.nio.charset.StandardCharsets.UTF_8 );
+    java.nio.file.Path tmp = java.nio.file.Files.createTempFile( "pkg", ".hpk" );
+    java.nio.file.Files.write( tmp, pkg );
+    String sha = PluginSyncAgent.sha256( tmp );
+    java.nio.file.Files.delete( tmp );
+    String plugins = "{\"wantedId\":\"abc123\",\"removeOthers\":false,\"wanted\":[{\"id\":\"cdc-plugin\","
+      + "\"version\":\"1.3.0\",\"sha256\":\"" + sha + "\",\"size\":" + pkg.length + ",\"download\":\"/elsewhere\"}]}";
+    tray.onHeartbeat = r -> new StubTray.Reply( 200, "{\"workerState\":\"ONLINE\",\"desiredState\":\"ONLINE\","
+      + "\"heartbeatSeconds\":50,\"acceptedSeq\":" + r.body.path( "seq" ).asLong() + ",\"plugins\":" + plugins + "}" );
+    tray.onPackage = r -> new StubTray.Reply( 200, new String( pkg, java.nio.charset.StandardCharsets.UTF_8 ) );
+    TrayRegistrationService s = service( config( tray.url(), false ) );
+    java.nio.file.Path work = java.nio.file.Files.createTempDirectory( "sync" );
+    java.util.List<String> staged = new java.util.concurrent.CopyOnWriteArrayList<>();
+    PluginSyncAgent.Host real = s.host();
+    PluginSyncAgent.Host host = new PluginSyncAgent.Host() {
+      @Override public java.util.Map<String, String> installed() {
+        return java.util.Map.of( "cdc-plugin", "1.2.0" );
+      }
+
+      @Override public void download( String sha256, java.nio.file.Path target, long maxBytes ) throws Exception {
+        real.download( sha256, target, maxBytes );
+        staged.add( new String( java.nio.file.Files.readAllBytes( target ), java.nio.charset.StandardCharsets.UTF_8 ) );
+      }
+
+      @Override public int activeRuns() {
+        return 0;
+      }
+
+      @Override public void holdRuns() {
+      }
+
+      @Override public void releaseRuns() {
+      }
+
+      @Override public boolean drain() {
+        return true;
+      }
+
+      @Override public boolean reportRuns() {
+        return true;
+      }
+
+      @Override public boolean beatNow() {
+        return true;
+      }
+
+      @Override public void stopQuietly() {
+      }
+
+      @Override public void exit( int code ) {
+        throw new AssertionError( "no exit expected" );
+      }
+
+      @Override public void sleep( long ms ) {
+      }
+    };
+    PdiPluginsCli.Result refused = new PdiPluginsCli.Result( 5, StubTray.JSON.readTree(
+      "{\"refusals\":[{\"reason\":\"SIGNATURE\",\"message\":\"no trusted key signed it\"}]}" ), "" );
+    s.pluginSync( new PluginSyncAgent( host, args -> refused, work,
+      java.util.concurrent.Executors.newSingleThreadExecutor(), log ) );
+    s.start();
+
+    assertTrue( await( () -> tray.heartbeats().stream().anyMatch( h -> "failed".equals(
+      h.body.path( "pluginSync" ).path( "state" ).asText() ) ), 5000 ) );
+    StubTray.Request get = tray.requests.stream().filter( r -> r.method.equals( "GET" ) ).findFirst().orElseThrow();
+    assertEquals( "the path is the worker's own, not the one in the ack", "/api/v1/workers/w1/plugin-packages/" + sha,
+      get.path );
+    assertEquals( "Bearer reg-token", get.authorization );
+    assertEquals( "the worker secret goes with it", StubTray.ISSUED_SECRET, get.secret );
+    assertEquals( java.util.List.of( "the cdc-plugin 1.3.0 package" ), staged );
+    StubTray.Request beat = tray.heartbeats().stream().filter( h -> h.body.has( "pluginSync" ) ).reduce( ( a, b ) -> b )
+      .orElseThrow();
+    assertEquals( "abc123", beat.body.path( "pluginSync" ).path( "wantedId" ).asText() );
+    assertTrue( beat.body.path( "pluginSync" ).path( "message" ).asText().contains( "no trusted key signed it" ) );
+  }
+
+  @Test
+  public void aStagedUpdateEndsWithAQuietStopAndExitCode75ThroughTheServicesExiter() throws Exception {
+    byte[] pkg = "the cdc-plugin 1.3.0 package".getBytes( java.nio.charset.StandardCharsets.UTF_8 );
+    java.nio.file.Path tmp = java.nio.file.Files.createTempFile( "pkg", ".hpk" );
+    java.nio.file.Files.write( tmp, pkg );
+    String sha = PluginSyncAgent.sha256( tmp );
+    java.nio.file.Files.delete( tmp );
+    String plugins = "{\"wantedId\":\"abc123\",\"removeOthers\":false,\"wanted\":[{\"id\":\"cdc-plugin\","
+      + "\"version\":\"1.3.0\",\"sha256\":\"" + sha + "\",\"size\":" + pkg.length + "}]}";
+    tray.onHeartbeat = r -> new StubTray.Reply( 200, "{\"workerState\":\"ONLINE\",\"desiredState\":\"ONLINE\","
+      + "\"heartbeatSeconds\":50,\"acceptedSeq\":" + r.body.path( "seq" ).asLong() + ",\"plugins\":" + plugins + "}" );
+    tray.onPackage = r -> new StubTray.Reply( 200, new String( pkg, java.nio.charset.StandardCharsets.UTF_8 ) );
+    TrayRegistrationService s = service( config( tray.url(), false ) );
+    java.util.List<Integer> exits = new java.util.concurrent.CopyOnWriteArrayList<>();
+    s.exiter( exits::add );
+    PluginSyncAgent.Host real = s.host();
+    // the service's own download, last beat, quiet stop and exit; the run bookkeeping is faked (no runs here)
+    PluginSyncAgent.Host host = new PluginSyncAgent.Host() {
+      @Override public java.util.Map<String, String> installed() {
+        return java.util.Map.of( "cdc-plugin", "1.2.0" );
+      }
+
+      @Override public void download( String sha256, java.nio.file.Path target, long maxBytes ) throws Exception {
+        real.download( sha256, target, maxBytes );
+      }
+
+      @Override public int activeRuns() {
+        return 0;
+      }
+
+      @Override public void holdRuns() {
+      }
+
+      @Override public void releaseRuns() {
+      }
+
+      @Override public boolean drain() {
+        return true;
+      }
+
+      @Override public boolean reportRuns() {
+        return true;
+      }
+
+      @Override public boolean beatNow() {
+        return real.beatNow();
+      }
+
+      @Override public void stopQuietly() {
+        real.stopQuietly();
+      }
+
+      @Override public void exit( int code ) {
+        real.exit( code );
+      }
+
+      @Override public void sleep( long ms ) throws InterruptedException {
+        real.sleep( Math.min( ms, 100 ) );
+      }
+    };
+    PdiPluginsCli.Result staged = new PdiPluginsCli.Result( 3, StubTray.JSON.readTree( "{}" ), "" );
+    s.pluginSync( new PluginSyncAgent( host, args -> staged, java.nio.file.Files.createTempDirectory( "sync" ),
+      java.util.concurrent.Executors.newSingleThreadExecutor(), log ) );
+    s.start();
+
+    assertTrue( await( () -> !exits.isEmpty(), 10000 ) );
+    assertEquals( "the code the worker package's service restarts on", java.util.List.of( 75 ), exits );
+    assertTrue( "the last beat says restarting", tray.heartbeats().stream().anyMatch( h -> "restarting".equals(
+      h.body.path( "pluginSync" ).path( "state" ).asText() ) ) );
+    assertEquals( "a quiet stop: no deregister", 0, tray.count( "DELETE", "" ) );
+  }
 }

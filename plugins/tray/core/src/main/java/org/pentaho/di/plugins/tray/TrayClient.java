@@ -74,12 +74,19 @@ public class TrayClient {
     public final String desiredState;
     public final int heartbeatSeconds;
     public final long acceptedSeq;
+    /** CWDI-366: the plugins this worker should have, while it differs from its wanted set; null otherwise. */
+    public final JsonNode plugins;
 
     Ack( String workerState, String desiredState, int heartbeatSeconds, long acceptedSeq ) {
+      this( workerState, desiredState, heartbeatSeconds, acceptedSeq, null );
+    }
+
+    Ack( String workerState, String desiredState, int heartbeatSeconds, long acceptedSeq, JsonNode plugins ) {
       this.workerState = workerState;
       this.desiredState = desiredState;
       this.heartbeatSeconds = heartbeatSeconds;
       this.acceptedSeq = acceptedSeq;
+      this.plugins = plugins;
     }
   }
 
@@ -167,9 +174,62 @@ public class TrayClient {
     put.setEntity( json( heartbeat ) );
     JsonNode body = call( http, withSecret( put, secret ) );
     JsonNode desired = body.get( "desiredState" );
+    JsonNode plugins = body.get( "plugins" );
     return new Ack( body.path( "workerState" ).asText( null ),
       desired == null || desired.isNull() ? null : desired.asText(), body.path( "heartbeatSeconds" ).asInt( 0 ),
-      body.path( "acceptedSeq" ).asLong( -1 ) );
+      body.path( "acceptedSeq" ).asLong( -1 ), plugins == null || plugins.isNull() ? null : plugins );
+  }
+
+  /**
+   * Downloads a plugin package this worker's update needs (CWDI-366), with its secret, to {@code target}: at most
+   * {@code maxBytes}. The path is built here from the SHA-256, never taken from Tray's answer.
+   */
+  public void downloadPluginPackage( String workerId, String sha256, java.nio.file.Path target, long maxBytes,
+                                     String secret ) throws TrayException {
+    if ( sha256 == null || !sha256.matches( "[0-9a-f]{64}" ) ) {
+      throw new TrayException( 0, "not a SHA-256: " + sha256, null );
+    }
+    org.apache.http.client.methods.HttpGet get = new org.apache.http.client.methods.HttpGet(
+      baseUrl + "/workers/" + encode( workerId ) + "/plugin-packages/" + sha256 );
+    withSecret( get, secret );
+    get.setHeader( "Authorization", "Bearer " + token );
+    get.setHeader( "Accept", "application/octet-stream" );
+    get.setHeader( "User-Agent", userAgent );
+    try ( CloseableHttpResponse response = http.execute( get ) ) {
+      int status = response.getStatusLine().getStatusCode();
+      if ( status != 200 || response.getEntity() == null ) {
+        String text = response.getEntity() == null ? "" : EntityUtils.toString( response.getEntity(),
+          StandardCharsets.UTF_8 );
+        throw new TrayException( status, errorCode( text ), "GET " + get.getURI().getPath() + " returned HTTP "
+          + status + errorDetail( text ), null );
+      }
+      try ( java.io.InputStream in = response.getEntity().getContent();
+            java.io.OutputStream out = java.nio.file.Files.newOutputStream( target ) ) {
+        byte[] buf = new byte[ 65536 ];
+        long total = 0;
+        for ( int n; ( n = in.read( buf ) ) > 0; ) {
+          total += n;
+          if ( total > maxBytes ) {
+            throw new TrayException( 0, "the plugin package " + sha256 + " is larger than Tray said", null );
+          }
+          out.write( buf, 0, n );
+        }
+      }
+    } catch ( TrayException e ) {
+      deleteQuietly( target );
+      throw e;
+    } catch ( IOException e ) {
+      deleteQuietly( target );
+      throw new TrayException( 0, "Tray at " + baseUrl + " is unreachable: " + e, e );
+    }
+  }
+
+  private static void deleteQuietly( java.nio.file.Path f ) {
+    try {
+      java.nio.file.Files.deleteIfExists( f );
+    } catch ( IOException ignored ) {
+      // best effort
+    }
   }
 
   /** This worker drains itself before it stops (CWDI-181), with the short timeout. */
