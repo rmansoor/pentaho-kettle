@@ -68,6 +68,13 @@ public class TrayRegistrationService {
   private final TimeUnit heartbeatUnit;
 
   private final AtomicBoolean stopped = new AtomicBoolean();
+  /** CWDI-366: keeps this worker's plugins in step with its wanted set; null when this PDI has no pdi-plugins. */
+  private volatile PluginSyncAgent pluginSync;
+  /**
+   * How this worker exits to apply staged plugins (CWDI-366). {@code System.exit} ends the JVM that Carte runs in (the
+   * worker package's launcher runs Carte in the same JVM), so the code becomes the java process's exit code.
+   */
+  private volatile java.util.function.IntConsumer exiter = System::exit;
   /** Set when this Carte is stopping but still finishing runs (CWDI-181). */
   private volatile boolean leaving;
   private volatile State state = State.NEW;
@@ -122,9 +129,131 @@ public class TrayRegistrationService {
     WorkerSnapshot snapshot = new WorkerSnapshot( config, slaveServer, new CarteRunSource( transformations, jobs ) );
     ServerRunFiles.clear( ServerRunFiles.inKettleHome( config.getWorkerId() ), log );
     offerRunKeys( config, snapshot, WorkerRunKeys.fileInKettleHome( config.getWorkerId() ), log );
-    return new TrayRegistrationService( config, snapshot,
+    TrayRegistrationService service = new TrayRegistrationService( config, snapshot,
       new TrayClient( config, version ), executor, new Backoff(), log, TimeUnit.SECONDS,
       TrayWorkerSecretStore.inKettleHome() );
+    PdiPluginsCli cli = PdiPluginsCli.ofThisPdi();
+    if ( cli.available() ) {
+      service.pluginSync = new PluginSyncAgent( service.host(), cli::run,
+        java.nio.file.Paths.get( System.getProperty( "java.io.tmpdir" ) ), Executors.newSingleThreadExecutor( r -> {
+          Thread t = new Thread( r, "TrayPluginSync" );
+          t.setDaemon( true );
+          return t;
+        } ), log );
+    }
+    return service;
+  }
+
+  /** Whether this worker keeps its plugins in step with Tray (CWDI-366): it has the pdi-plugins command line. */
+  static boolean canSyncPlugins() {
+    return PdiPluginsCli.ofThisPdi().available();
+  }
+
+  /** For tests: replaces {@code System.exit}. */
+  void exiter( java.util.function.IntConsumer exiter ) {
+    this.exiter = Objects.requireNonNull( exiter );
+  }
+
+  /** For tests. */
+  void pluginSync( PluginSyncAgent agent ) {
+    this.pluginSync = agent;
+  }
+
+  /** Sends a heartbeat now, on the heartbeat thread (CWDI-366: the last word before a restart); true when answered. */
+  boolean beatNow() {
+    try {
+      return executor.submit( () -> {
+        heartbeat();
+        return lastFailure == null;
+      } ).get( 15, TimeUnit.SECONDS );
+    } catch ( InterruptedException e ) {
+      Thread.currentThread().interrupt();
+      return false;
+    } catch ( java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException
+              | java.util.concurrent.RejectedExecutionException e ) {
+      return false;
+    }
+  }
+
+  /** What the plugin sync agent needs from this worker. */
+  PluginSyncAgent.Host host() {
+    TrayRegistrationService self = this;
+    return new PluginSyncAgent.Host() {
+      @Override
+      public java.util.Map<String, String> installed() {
+        java.util.Map<String, String> out = new java.util.TreeMap<>();
+        for ( java.util.Map<String, Object> p : InstalledPlugins.report( w -> log.logDetailed( w ) ) ) {
+          if ( InstalledPlugins.SOURCE_PLUGIN_MANAGER.equals( p.get( "source" ) ) && p.get( "version" ) != null ) {
+            out.put( String.valueOf( p.get( "id" ) ), String.valueOf( p.get( "version" ) ) );
+          }
+        }
+        return out;
+      }
+
+      @Override
+      public void download( String sha256, java.nio.file.Path target, long maxBytes ) throws Exception {
+        client.downloadPluginPackage( config.getWorkerId(), sha256, target, maxBytes, secret );
+      }
+
+      @Override
+      public int activeRuns() {
+        return self.activeRuns().size() + RunGate.starting();
+      }
+
+      @Override
+      public void holdRuns() {
+        RunGate.pause();
+      }
+
+      @Override
+      public void releaseRuns() {
+        RunGate.resume();
+      }
+
+      @Override
+      public boolean drain() {
+        try {
+          return self.drain().get( 15, TimeUnit.SECONDS ) == Drained.YES;
+        } catch ( InterruptedException e ) {
+          Thread.currentThread().interrupt();
+          return false;
+        } catch ( Exception e ) {
+          return false;
+        }
+      }
+
+      @Override
+      public boolean reportRuns() {
+        try {
+          return Boolean.TRUE.equals( self.reportRuns().get( GracefulStop.REPORT_MS, TimeUnit.MILLISECONDS ) );
+        } catch ( InterruptedException e ) {
+          Thread.currentThread().interrupt();
+          return false;
+        } catch ( Exception e ) {
+          return false;
+        }
+      }
+
+      @Override
+      public boolean beatNow() {
+        return self.beatNow();
+      }
+
+      @Override
+      public void stopQuietly() {
+        self.stopQuietly();
+      }
+
+      @Override
+      public void exit( int code ) {
+        exiter.accept( code );
+      }
+
+      @Override
+      public void sleep( long ms ) throws InterruptedException {
+        Thread.sleep( ms );
+      }
+    };
   }
 
   /**
@@ -419,10 +548,18 @@ public class TrayRegistrationService {
       return;
     }
     WorkerSnapshot.Beat beat = snapshot.nextHeartbeat();
+    PluginSyncAgent sync = pluginSync;
+    java.util.Map<String, Object> syncReport = sync == null ? null : sync.report();
+    if ( syncReport != null ) {
+      beat.getBody().put( "pluginSync", syncReport ); // CWDI-366
+    }
     try {
       TrayClient.Ack ack = client.heartbeat( config.getWorkerId(), beat.getBody(), secret );
       if ( ack.acceptedSeq >= beat.getSeq() ) {
         snapshot.acknowledge( beat );
+      }
+      if ( sync != null ) {
+        sync.onAck( ack.plugins );
       }
       if ( lastFailure != null ) {
         log.logBasic( "Tray is reachable again" );

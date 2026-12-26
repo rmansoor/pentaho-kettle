@@ -92,6 +92,8 @@ class StubTray implements AutoCloseable {
     "{\"workerState\":\"ONLINE\",\"desiredState\":\"ONLINE\",\"leaseSeconds\":60,\"heartbeatSeconds\":50,"
       + "\"acceptedSeq\":" + r.body.path( "seq" ).asLong() + "}" );
   volatile Function<Request, Reply> onDelete = r -> new Reply( 204, "" );
+  /** CWDI-366: a plugin package download. */
+  volatile Function<Request, Reply> onPackage = r -> new Reply( 404, "{\"error\":\"unknown_package\"}" );
   volatile Function<Request, Reply> onDrain = r -> new Reply( 200, "{\"workerId\":\"w1\",\"state\":\"DRAINING\"}" );
   volatile Function<Request, Reply> onEvents = r -> new Reply( 200,
     "{\"accepted\":" + ( r.body != null && r.body.has( "events" ) ? r.body.get( "events" ).size() : 0 ) + "}" );
@@ -134,6 +136,8 @@ class StubTray implements AutoCloseable {
       reply = onDrain.apply( req );
     } else if ( req.method.equals( "POST" ) && req.path.contains( "/events" ) ) {
       reply = onEvents.apply( req );
+    } else if ( req.method.equals( "GET" ) && req.path.contains( "/plugin-packages/" ) ) {
+      reply = onPackage.apply( req );
     } else {
       reply = new Reply( 404, "{\"error\":\"not_found\"}" );
     }

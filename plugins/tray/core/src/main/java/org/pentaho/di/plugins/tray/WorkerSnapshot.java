@@ -234,6 +234,9 @@ public class WorkerSnapshot {
     if ( TrayRestartServlet.servedHere() ) {
       capabilities.add( TrayRestartServlet.CAPABILITY ); // CWDI-459
     }
+    if ( TrayRegistrationService.canSyncPlugins() ) {
+      capabilities.add( PluginSyncAgent.CAPABILITY ); // CWDI-366: keeps its plugins in step with Tray
+    }
     if ( config.isRunLogServed() ) {
       capabilities.add( TrayLogServlet.CAPABILITY );
       capabilities.add( TrayDetailsServlet.CAPABILITY ); // CWDI-247: steps, entries and layout, under the same rule
