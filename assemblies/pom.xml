@@ -40,5 +40,6 @@
     <module>lib</module>
     <module>plugins</module>
     <module>client</module>
+    <module>worker</module>
   </modules>
 </project>
