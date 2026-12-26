@@ -162,7 +162,9 @@ final class MemoryGuard {
         }
         String why = admit( run.trayJobId, need, going, unwound, budget, share, now );
         if ( why != null ) {
-          return new Refusal( why, RETRY_AFTER_SECONDS );
+          // CWDI-456: budget frees as soon as a run ends, so ask again soon (not the heap refusal's 15 s)
+          java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
+          return new Refusal( why, budgetRetry( periodMs, r.nextDouble(), r.nextDouble() ) );
         }
         if ( limitless ) {
           rampStarted( now );
@@ -172,6 +174,20 @@ final class MemoryGuard {
     } catch ( RuntimeException | LinkageError e ) {
       return null; // never refuse because the guard itself failed
     }
+  }
+
+  /**
+   * When to ask again after a budget refusal, in seconds (CWDI-456): two guard checks, ±20% so several Tray
+   * dispatchers don't come back to a full worker in step, rounded up or down at random in proportion (so the jitter
+   * survives whole seconds), from 1 to 30. {@code jitter} and {@code rounding} are random numbers in [0, 1).
+   */
+  static int budgetRetry( long periodMs, double jitter, double rounding ) {
+    double seconds = periodMs * 2 / 1000.0 * ( 0.8 + 0.4 * jitter );
+    long whole = (long) Math.floor( seconds );
+    if ( rounding < seconds - whole ) {
+      whole++;
+    }
+    return (int) Math.max( 1, Math.min( 30, whole ) );
   }
 
   /** How long runs without a limit are watched before the next may start sooner than a check apart, in ms (CWDI-453). */

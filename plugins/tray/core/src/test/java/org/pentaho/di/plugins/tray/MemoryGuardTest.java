@@ -507,4 +507,30 @@ public class MemoryGuardTest {
     assertEquals( 0, MemoryGuard.ramp( "-4" ) );
     assertEquals( 3_000, MemoryGuard.ramp( "soon" ) );
   }
+
+  // ---- CWDI-456: a budget refusal asks Tray to try again in about two checks, not 15 s.
+
+  @Test
+  public void aBudgetRefusalAsksAgainInAboutTwoChecksWithJitter() {
+    assertEquals( "1 s checks, no jitter: 2 s", 2, MemoryGuard.budgetRetry( 1_000, 0.5, 0.0 ) );
+    // 1.6 s: down to 1 or up to 2, in proportion
+    assertEquals( 1, MemoryGuard.budgetRetry( 1_000, 0.0, 0.7 ) );
+    assertEquals( 2, MemoryGuard.budgetRetry( 1_000, 0.0, 0.5 ) );
+    // 2.4 s: 2 or 3
+    assertEquals( 3, MemoryGuard.budgetRetry( 1_000, 0.9999, 0.1 ) );
+    assertEquals( 2, MemoryGuard.budgetRetry( 1_000, 0.9999, 0.9 ) );
+    assertEquals( "never under 1 s", 1, MemoryGuard.budgetRetry( 250, 0.0, 0.9 ) );
+    assertEquals( "never over 30 s", 30, MemoryGuard.budgetRetry( 60_000, 0.5, 0.0 ) );
+    // Over many refusals the retries spread from 1 to 3 s, averaging about 2.
+    java.util.Random r = new java.util.Random( 456 );
+    int[] seen = new int[ 4 ];
+    double sum = 0;
+    for ( int i = 0; i < 10_000; i++ ) {
+      int s = MemoryGuard.budgetRetry( 1_000, r.nextDouble(), r.nextDouble() );
+      seen[ s ]++;
+      sum += s;
+    }
+    assertTrue( seen[ 1 ] > 0 && seen[ 2 ] > 0 && seen[ 3 ] > 0 );
+    assertEquals( 2.0, sum / 10_000, 0.05 );
+  }
 }
