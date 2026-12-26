@@ -233,4 +233,30 @@ public class CarteRunSourceTest {
     }
     assertEquals( 1, new CarteRunSource( transformations, jobs ).currentRuns().size() );
   }
+
+  /** CWDI-458: an unsaved pipeline has no name; Tray refuses a run without one, and with it the whole heartbeat. */
+  @Test
+  public void aRunWithoutANameIsCalledByItsFileOrItsCarteId() {
+    TransformationMap transformations = mock( TransformationMap.class );
+    JobMap jobs = mock( JobMap.class );
+    CarteObjectEntry unnamed = new CarteObjectEntry( "", "t-1" );
+    CarteObjectEntry blank = new CarteObjectEntry( "  ", "t-2" );
+    CarteObjectEntry none = new CarteObjectEntry( null, "j-1" );
+    Trans fromFile = mock( Trans.class );
+    Trans noFile = mock( Trans.class );
+    Job job = mock( Job.class );
+    when( transformations.getTransformationObjects() ).thenReturn( List.of( unnamed, blank ) );
+    when( transformations.getTransformation( unnamed ) ).thenReturn( fromFile );
+    when( transformations.getTransformation( blank ) ).thenReturn( noFile );
+    when( jobs.getJobObjects() ).thenReturn( List.of( none ) );
+    when( jobs.getJob( none ) ).thenReturn( job );
+    when( fromFile.getFilename() ).thenReturn( "/tmp/studio/unsaved.ktr" );
+    when( fromFile.getStatus() ).thenReturn( "Finished (with errors)" );
+    when( noFile.getStatus() ).thenReturn( "Finished (with errors)" );
+    when( job.getStatus() ).thenReturn( "Finished" );
+    List<WorkerSnapshot.Run> runs = new CarteRunSource( transformations, jobs ).currentRuns();
+    assertEquals( "unsaved.ktr", runs.get( 0 ).name );
+    assertEquals( "t-2", runs.get( 1 ).name );
+    assertEquals( "j-1", runs.get( 2 ).name );
+  }
 }

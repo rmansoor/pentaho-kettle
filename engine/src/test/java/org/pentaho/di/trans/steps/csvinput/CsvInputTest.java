@@ -125,6 +125,21 @@ public class CsvInputTest extends CsvInputUnitTestBase {
 
   }
 
+  /** CWDI-458: a step with no file name, run with a repository connected, said nothing clear (NullPointerException). */
+  @Test
+  public void testFilenameValidatorForInputFilesWithNoFilenameConnectedToRep() {
+    CsvInput csvInput = mock( CsvInput.class );
+    TransMeta transmeta = mock( TransMeta.class );
+    Repository rep = mock( Repository.class );
+    when( csvInput.getTransMeta() ).thenReturn( transmeta );
+    when( transmeta.getRepository() ).thenReturn( rep );
+    when( rep.isConnected() ).thenReturn( true );
+    when( csvInput.filenameValidatorForInputFiles( any() ) ).thenCallRealMethod();
+    when( csvInput.environmentSubstitute( (String) null ) ).thenReturn( null );
+
+    assertNull( "init then logs the step's missing-filename message", csvInput.filenameValidatorForInputFiles( null ) );
+  }
+
   @Test
   public void testFilenameValidatorForInputFilesNotConnectedToRep() {
     CsvInput csvInput = mock( CsvInput.class );

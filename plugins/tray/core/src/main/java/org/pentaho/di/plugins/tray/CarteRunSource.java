@@ -81,7 +81,8 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
         Instant began = instant( trans.getCurrentDate() );
         boolean ended = trans.isFinishedOrStopped() && !trans.isRunning();
         // CWDI-437: the failing step and its first error line, not only how many errors
-        WorkerSnapshot.Run run = new WorkerSnapshot.Run( entry.getId(), "trans", entry.getName(), status,
+        WorkerSnapshot.Run run = new WorkerSnapshot.Run( entry.getId(), "trans",
+          name( entry.getName(), trans.getFilename(), entry.getId() ), status,
           guarded != null ? guarded : RunErrors.of( trans, ended ), began,
           ended ? end( trans, began, trans.getLogDate() ) : null,
           trans.getVariable( TRAY_JOB_ID_VARIABLE ), RunEnds.isStarting( entry.getId(), status ) );
@@ -103,7 +104,8 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
         String status = guarded( status( job.getStatus(), job.isStopped(), errors ), guarded );
         Instant began = instant( job.getCurrentDate() );
         boolean ended = ( job.isFinished() || job.isStopped() ) && !job.isActive();
-        WorkerSnapshot.Run run = new WorkerSnapshot.Run( entry.getId(), "job", entry.getName(), status,
+        WorkerSnapshot.Run run = new WorkerSnapshot.Run( entry.getId(), "job",
+          name( entry.getName(), job.getFilename(), entry.getId() ), status,
           guarded != null ? guarded : RunErrors.of( job, ended ), began,
           ended ? end( job, began, job.getLogDate() ) : null,
           job.getVariable( TRAY_JOB_ID_VARIABLE ), RunEnds.isStarting( entry.getId(), status ) );
@@ -117,6 +119,24 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
     // Read with every heartbeat, so what is kept of a run's sub-runs goes soon after Carte drops the run.
     TrayJobStartExtensionPoint.SUB_RUNS.retain( runs.stream().map( r -> r.carteId ).collect( Collectors.toSet() ) );
     return runs;
+  }
+
+  /**
+   * A run's name, never blank (CWDI-458): its own, else its file's name, else its Carte id. An unsaved pipeline has no
+   * name, and Tray refuses a run without one.
+   */
+  static String name( String name, String filename, String carteId ) {
+    if ( name != null && !name.isBlank() ) {
+      return name;
+    }
+    if ( filename != null && !filename.isBlank() ) {
+      String f = filename.replace( '\\', '/' );
+      String base = f.substring( f.lastIndexOf( '/' ) + 1 ).trim();
+      if ( !base.isEmpty() ) {
+        return base;
+      }
+    }
+    return carteId;
   }
 
   /**
