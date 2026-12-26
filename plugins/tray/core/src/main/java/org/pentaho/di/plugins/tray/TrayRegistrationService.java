@@ -199,6 +199,18 @@ public class TrayRegistrationService {
   }
 
   public void stop() {
+    stop( true );
+  }
+
+  /**
+   * Stops the heartbeat without deregistering (CWDI-459): the worker registers again at once, as a new process, and
+   * Tray ends the runs of the old one then.
+   */
+  void stopQuietly() {
+    stop( false );
+  }
+
+  private void stop( boolean deregister ) {
     if ( !stopped.compareAndSet( false, true ) ) {
       return;
     }
@@ -210,7 +222,7 @@ public class TrayRegistrationService {
     } catch ( InterruptedException e ) {
       Thread.currentThread().interrupt();
     }
-    if ( registeredOnce ) {
+    if ( registeredOnce && deregister ) {
       try {
         client.deregister( config.getWorkerId(), secret );
         log.logBasic( "Deregistered from Tray" );

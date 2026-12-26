@@ -31,13 +31,15 @@ final class RunGate {
 
   private static int starting;
   private static boolean closed;
+  /** A restart is under way (CWDI-459): no run starts until it is over. Unlike {@link #close()}, it ends. */
+  private static boolean paused;
 
   private RunGate() {
   }
 
   /** True when a run may start now; then {@link #leave()} must follow once it has started or failed. */
   static synchronized boolean enter() {
-    if ( closed ) {
+    if ( closed || paused ) {
       return false;
     }
     starting++;
@@ -53,6 +55,20 @@ final class RunGate {
     closed = true;
   }
 
+  /** No run starts until {@link #resume()}: this worker is restarting (CWDI-459). */
+  static synchronized void pause() {
+    paused = true;
+  }
+
+  static synchronized void resume() {
+    paused = false;
+  }
+
+  /** Whether runs are held back by a restart rather than by a shutdown. */
+  static synchronized boolean isPaused() {
+    return paused && !closed;
+  }
+
   /** Runs being started for Tray right now. */
   static synchronized int starting() {
     return starting;
@@ -61,6 +77,7 @@ final class RunGate {
   /** For tests: Carte itself only ever closes it once. */
   static synchronized void reset() {
     closed = false;
+    paused = false;
     starting = 0;
   }
 }

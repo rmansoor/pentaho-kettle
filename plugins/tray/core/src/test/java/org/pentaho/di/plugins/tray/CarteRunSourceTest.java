@@ -215,6 +215,25 @@ public class CarteRunSourceTest {
     assertFalse( "not for ever", RunEnds.isStarting( "j-3", "Waiting" ) );
   }
 
+  /** CWDI-459: a run that didn't stop in a restart belongs to the old process: no longer reported. */
+  @Test
+  public void aRunHiddenByARestartIsNotReported() {
+    TransformationMap transformations = mock( TransformationMap.class );
+    JobMap jobs = mock( JobMap.class );
+    CarteObjectEntry t = new CarteObjectEntry( "load", "t-1" );
+    Trans trans = mock( Trans.class );
+    when( transformations.getTransformationObjects() ).thenReturn( List.of( t ) );
+    when( transformations.getTransformation( t ) ).thenReturn( trans );
+    when( trans.getStatus() ).thenReturn( "Running" );
+    try {
+      CarteRunSource.hide( List.of( "t-1" ) );
+      assertEquals( 0, new CarteRunSource( transformations, jobs ).currentRuns().size() );
+    } finally {
+      CarteRunSource.unhideAll();
+    }
+    assertEquals( 1, new CarteRunSource( transformations, jobs ).currentRuns().size() );
+  }
+
   /** CWDI-458: an unsaved pipeline has no name; Tray refuses a run without one, and with it the whole heartbeat. */
   @Test
   public void aRunWithoutANameIsCalledByItsFileOrItsCarteId() {

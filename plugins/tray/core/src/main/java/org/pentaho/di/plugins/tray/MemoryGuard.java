@@ -331,6 +331,13 @@ final class MemoryGuard {
   /** Whether a stopped run is still going. Replaced in tests. */
   static volatile java.util.function.Predicate<Object> stillGoing = MemoryGuard::stillGoing;
 
+  /** After a restart (CWDI-459): nothing reserved, unwinding or ramping is left from the runs before it. */
+  static void resetAfterRestart() {
+    resetReservations();
+    resetRamp();
+    resetPause();
+  }
+
   static void resetPause() {
     lastStop = 0;
     overStreak = 0;
