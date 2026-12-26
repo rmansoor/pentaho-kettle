@@ -125,6 +125,76 @@
               </target>
             </configuration>
           </execution>
+          <execution>
+            <!-- CWDI-461: the built zips are checked, so a stale or wrong part fails the build -->
+            <id>check-zips</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <configuration>
+              <target>
+                <property name="zip.linux" value="${project.build.directory}/${project.artifactId}-${project.version}-linux.zip"/>
+                <property name="zip.windows" value="${project.build.directory}/${project.artifactId}-${project.version}-windows.zip"/>
+                <property name="check.dir" value="${project.build.directory}/zip-check"/>
+                <delete dir="${check.dir}"/>
+
+                <unzip src="${zip.linux}" dest="${check.dir}/linux"/>
+                <property name="l" value="${check.dir}/linux/helix-worker"/>
+                <fail message="linux zip: data-integration/carte.sh has no out-of-memory marker (CWDI-451)">
+                  <condition><not><resourcecontains resource="${l}/data-integration/carte.sh" substring="tray.oom.marker"/></not></condition>
+                </fail>
+                <fail message="linux zip: no Tray plugin in data-integration/plugins/pentaho-tray-plugin">
+                  <condition><not><available file="${l}/data-integration/plugins/pentaho-tray-plugin" type="dir"/></not></condition>
+                </fail>
+                <fail message="linux zip: a stock Carte login (data-integration/pwd) is in the package">
+                  <condition><available file="${l}/data-integration/pwd" type="dir"/></condition>
+                </fail>
+                <loadfile property="props.linux" srcFile="${l}/worker.properties"/>
+                <fail message="linux zip: worker.properties must ship tray.token commented out">
+                  <condition><or>
+                    <matches string="${props.linux}" pattern="(?m)^[ \t]*tray\.token[ \t]*[=:]"/>
+                    <not><matches string="${props.linux}" pattern="(?m)^# tray\.token ="/></not>
+                  </or></condition>
+                </fail>
+
+              </target>
+            </configuration>
+          </execution>
+          <execution>
+            <id>check-windows-zip</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>run</goal>
+            </goals>
+            <configuration>
+              <skip>${worker.windows.skip}</skip>
+              <target>
+                <property name="check.dir" value="${project.build.directory}/zip-check"/>
+                <unzip src="${project.build.directory}/${project.artifactId}-${project.version}-windows.zip" dest="${check.dir}/windows"/>
+                <property name="w" value="${check.dir}/windows/helix-worker"/>
+                <fail message="windows zip: helix-worker.exe is not WinSW ${winsw.version} (SHA-256 ${winsw.sha256})">
+                  <condition><not><checksum file="${w}/helix-worker.exe" algorithm="SHA-256" property="${winsw.sha256}"/></not></condition>
+                </fail>
+                <fail message="windows zip: data-integration/Carte.bat has no out-of-memory marker (CWDI-451)">
+                  <condition><not><resourcecontains resource="${w}/data-integration/Carte.bat" substring="tray.oom.marker"/></not></condition>
+                </fail>
+                <fail message="windows zip: no Tray plugin in data-integration/plugins/pentaho-tray-plugin">
+                  <condition><not><available file="${w}/data-integration/plugins/pentaho-tray-plugin" type="dir"/></not></condition>
+                </fail>
+                <fail message="windows zip: a stock Carte login (data-integration/pwd) is in the package">
+                  <condition><available file="${w}/data-integration/pwd" type="dir"/></condition>
+                </fail>
+                <loadfile property="props.windows" srcFile="${w}/worker.properties"/>
+                <fail message="windows zip: worker.properties must ship tray.token commented out">
+                  <condition><or>
+                    <matches string="${props.windows}" pattern="(?m)^[ \t]*tray\.token[ \t]*[=:]"/>
+                    <not><matches string="${props.windows}" pattern="(?m)^# tray\.token ="/></not>
+                  </or></condition>
+                </fail>
+              </target>
+            </configuration>
+          </execution>
         </executions>
       </plugin>
     </plugins>
