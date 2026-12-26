@@ -43,6 +43,24 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
   private final TransformationMap transformations;
   private final JobMap jobs;
 
+  /**
+   * Runs a restart couldn't stop (CWDI-459). They belong to the process before the restart: Tray ended them as lost
+   * when the worker registered again, so reporting them now would bring them back.
+   */
+  private static final java.util.Set<String> HIDDEN = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+  static void hide( java.util.Collection<String> carteIds ) {
+    HIDDEN.addAll( carteIds );
+  }
+
+  static boolean isHidden( String carteId ) {
+    return HIDDEN.contains( carteId );
+  }
+
+  static void unhideAll() {
+    HIDDEN.clear();
+  }
+
   public CarteRunSource( TransformationMap transformations, JobMap jobs ) {
     this.transformations = transformations;
     this.jobs = jobs;
@@ -52,6 +70,9 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
   public List<WorkerSnapshot.Run> currentRuns() {
     List<WorkerSnapshot.Run> runs = new ArrayList<>();
     for ( CarteObjectEntry entry : transformations.getTransformationObjects() ) {
+      if ( HIDDEN.contains( entry.getId() ) ) {
+        continue;
+      }
       Trans trans = transformations.getTransformation( entry );
       if ( trans != null ) {
         int errors = trans.getErrors();
@@ -72,6 +93,9 @@ public class CarteRunSource implements WorkerSnapshot.RunSource {
       }
     }
     for ( CarteObjectEntry entry : jobs.getJobObjects() ) {
+      if ( HIDDEN.contains( entry.getId() ) ) {
+        continue;
+      }
       Job job = jobs.getJob( entry );
       if ( job != null ) {
         int errors = job.getErrors();

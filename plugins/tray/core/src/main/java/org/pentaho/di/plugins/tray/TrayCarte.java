@@ -22,6 +22,8 @@
 
 package org.pentaho.di.plugins.tray;
 
+import java.time.Instant;
+
 import java.util.Map;
 import java.util.function.IntConsumer;
 
@@ -51,6 +53,10 @@ public final class TrayCarte {
 
   private static final Object LOCK = new Object();
   private static TrayRegistrationService running;
+  /** How the running registration was made, to make it again after a restart (CWDI-459). */
+  private static Factory madeBy;
+  private static TrayConfig madeWith;
+  private static SlaveServer madeFor;
 
   private TrayCarte() {
   }
@@ -90,6 +96,9 @@ public final class TrayCarte {
         running.stop();
       }
       running = service;
+      madeBy = factory;
+      madeWith = trayConfig;
+      madeFor = slaveServer;
     }
     if ( trayConfig.getShutdownWaitSeconds() > 0 ) {
       finishRunsBeforeStopping( log, trayConfig.getShutdownWaitSeconds() );
@@ -133,6 +142,39 @@ public final class TrayCarte {
     }
     if ( service != null ) {
       service.stop();
+    }
+  }
+
+  /** Stops the heartbeat for a restart, without deregistering (CWDI-459). */
+  static void pauseRegistration() {
+    TrayRegistrationService service = running();
+    if ( service != null ) {
+      service.stopQuietly();
+    }
+  }
+
+  /**
+   * Registers again as a process started at {@code at} (CWDI-459), with the same id, secret and keys, so an approval
+   * holds. Registration goes on in the background, as with fail_on_error=N, so a Tray that isn't answering can't stop
+   * the restart.
+   */
+  static void registerAgain( LogChannelInterface log, Instant at, Map<String, Object> note ) {
+    WorkerSnapshot.restarted( at, note );
+    TrayRegistrationService service;
+    synchronized ( LOCK ) {
+      if ( madeBy == null ) {
+        return;
+      }
+      if ( running != null ) {
+        running.stopQuietly();
+      }
+      service = madeBy.create( madeWith.inBackground(), madeFor );
+      running = service;
+    }
+    try {
+      service.start();
+    } catch ( KettleException e ) {
+      log.logError( "Couldn't register with Tray again after the restart: " + e.getMessage() );
     }
   }
 

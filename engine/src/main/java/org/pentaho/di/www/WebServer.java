@@ -69,6 +69,13 @@ import static org.eclipse.jetty.security.Constraint.Authorization.ANY_USER;
 
 public class WebServer {
 
+  /**
+   * Tray's calls to this Carte (CWDI-217) under /kettle/, which skip its own login: they carry Tray's signature, which
+   * the Tray plugin checks. Public so the plugin can tell which of its servlets Tray can reach here (CWDI-459).
+   */
+  public static final java.util.List<String> TRAY_PATHS = java.util.List.of( "trayRun", "trayStop", "trayControl",
+    "trayLog", "trayDetails", "trayRows", "trayRestart" );
+
   private static final int DEFAULT_DETECTION_TIMER = 20000;
   public static final String SERVICE_NAME = "Kettle";
   private static Class<?> PKG = WebServer.class; // for i18n purposes, needed by Translator2!!
@@ -211,7 +218,7 @@ public class WebServer {
     // The Tray plugin's servlets check it and refuse any unsigned call; without the plugin these paths are 404.
     List<ConstraintMapping> mappings = new ArrayList<>();
     mappings.add( constraintMapping );
-    for ( String tray : new String[] { "trayRun", "trayStop", "trayControl", "trayLog", "trayDetails", "trayRows" } ) {
+    for ( String tray : TRAY_PATHS ) {
       ConstraintMapping open = new ConstraintMapping();
       open.setConstraint( Constraint.ALLOWED );
       open.setPathSpec( "/kettle/" + tray + "/*" );
