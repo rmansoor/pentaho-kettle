@@ -109,6 +109,12 @@ public final class TrayConfig {
     this.pentahoServers = pentahoServers;
   }
 
+  /** The same, registering in the background whatever fail_on_error says: for registering again after a restart. */
+  TrayConfig inBackground() {
+    return !failOnError ? this : new TrayConfig( enabled, url, token, advertisedUrl, workerId, workerSecret, slots,
+      labels, heartbeatSeconds, false, logAllowHttp, shutdownWaitSeconds, serverRunsOnly, pentahoServers );
+  }
+
   /** The config of a Carte that doesn't register with Tray. */
   public static TrayConfig disabled() {
     return DISABLED;

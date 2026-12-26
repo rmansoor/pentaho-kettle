@@ -219,4 +219,21 @@ public class WorkerSnapshotTest {
     assertTrue( reg.get( "pdiVersion" ) instanceof String );
     Instant.parse( (String) reg.get( "startedAt" ) );
   }
+
+  /** CWDI-459: after a soft restart the worker registers as a new process, and says how the restart went. */
+  @Test
+  public void afterARestartTheRegistrationHasTheNewStartAndTheNote() {
+    try {
+      Map<String, Object> note = Map.of( "requestedBy", "admin", "at", "2026-12-25T20:00:00Z", "runsNotStopped", 0 );
+      WorkerSnapshot.restarted( Instant.parse( "2026-12-25T20:00:00Z" ), note );
+      Map<String, Object> r = snapshot.registration();
+      assertEquals( "2026-12-25T20:00:00Z", r.get( "startedAt" ) );
+      assertEquals( note, r.get( "restart" ) );
+      // Offered only when this Carte lets Tray's signed call through (WebServer.TRAY_PATHS)
+      assertEquals( TrayRestartServlet.servedHere(), ( (List<?>) r.get( "capabilities" ) ).contains( "worker-restart" ) );
+    } finally {
+      WorkerSnapshot.restarted( null, null );
+    }
+    assertFalse( snapshot.registration().containsKey( "restart" ) );
+  }
 }

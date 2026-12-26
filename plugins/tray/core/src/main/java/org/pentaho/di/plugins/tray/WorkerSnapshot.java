@@ -188,6 +188,16 @@ public class WorkerSnapshot {
     this.runKeys = runKeys;
   }
 
+  /** When the process restarted in place (CWDI-459), and how that went; null before any restart. */
+  private static volatile Instant restartedAt;
+  private static volatile Map<String, Object> restartNote;
+
+  /** After a soft restart: the worker registers as a process started at {@code at}, with {@code note}. */
+  static void restarted( Instant at, Map<String, Object> note ) {
+    restartedAt = at;
+    restartNote = note;
+  }
+
   /** POST /api/v1/workers. */
   public Map<String, Object> registration() {
     Runtime rt = Runtime.getRuntime();
@@ -209,6 +219,9 @@ public class WorkerSnapshot {
     // CWDI-230: this worker serves its run logs through trayLog, only advertised when it would answer.
     List<String> capabilities = new ArrayList<>( List.of( TraySignature.CAPABILITY, "event-relay",
       TrayControlServlet.CAPABILITY ) );
+    if ( TrayRestartServlet.servedHere() ) {
+      capabilities.add( TrayRestartServlet.CAPABILITY ); // CWDI-459
+    }
     if ( config.isRunLogServed() ) {
       capabilities.add( TrayLogServlet.CAPABILITY );
       capabilities.add( TrayDetailsServlet.CAPABILITY ); // CWDI-247: steps, entries and layout, under the same rule
@@ -230,7 +243,12 @@ public class WorkerSnapshot {
     if ( plugins != null ) {
       m.put( "plugins", plugins );
     }
-    m.put( "startedAt", Instant.ofEpochMilli( runtime.getStartTime() ).toString() );
+    Instant restarted = restartedAt;
+    m.put( "startedAt", ( restarted != null ? restarted : Instant.ofEpochMilli( runtime.getStartTime() ) ).toString() );
+    Map<String, Object> note = restartNote;
+    if ( note != null ) {
+      m.put( "restart", note );
+    }
     return m;
   }
 

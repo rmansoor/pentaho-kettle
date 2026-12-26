@@ -155,6 +155,12 @@ public class TrayRunServlet extends BaseHttpServlet implements CartePluginInterf
     }
     if ( !RunGate.enter() ) {
       // Tray gives the job to another worker, or to this one once it is back, and the try doesn't count.
+      if ( RunGate.isPaused() ) {
+        Map<String, Object> answer = error( "restarting", "this worker is restarting and takes no new jobs for now" );
+        answer.put( "retryAfterSeconds", 30 );
+        reply( response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, answer );
+        return;
+      }
       reply( response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
         error( "shutting_down", "this worker is shutting down and takes no new jobs" ) );
       return;
