@@ -188,6 +188,18 @@ public class WorkerSnapshot {
     this.runKeys = runKeys;
   }
 
+  private OutOfMemoryMarker oomMarker = OutOfMemoryMarker.here();
+
+  /** For tests: where the out-of-memory marker is. */
+  void setOutOfMemoryMarker( OutOfMemoryMarker oomMarker ) {
+    this.oomMarker = oomMarker;
+  }
+
+  /** Tray took a registration (CWDI-451): the marker it carried counts once. Why it couldn't go, or null. */
+  String lastExitReported() {
+    return oomMarker.reported();
+  }
+
   /** POST /api/v1/workers. */
   public Map<String, Object> registration() {
     Runtime rt = Runtime.getRuntime();
@@ -231,6 +243,11 @@ public class WorkerSnapshot {
       m.put( "plugins", plugins );
     }
     m.put( "startedAt", Instant.ofEpochMilli( runtime.getStartTime() ).toString() );
+    // CWDI-451: the previous process ran out of memory
+    Map<String, Object> lastExit = oomMarker.lastExit();
+    if ( lastExit != null ) {
+      m.put( "lastExit", lastExit );
+    }
     return m;
   }
 

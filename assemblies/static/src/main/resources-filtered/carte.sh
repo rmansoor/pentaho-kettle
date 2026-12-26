@@ -33,5 +33,17 @@ fi
 if [ "${darwin}" = "true" ]; then
   OPT="$OPT -Djava.awt.headless=true"
 fi
+# When the worker runs out of memory, leave a marker: the Tray plugin reports it when the worker starts again, so the
+# runs Tray lost say why. Set TRAY_OOM_MARKER to put it elsewhere; a path with a single quote can't be used.
+# Skipped when OPT or PENTAHO_DI_JAVA_OPTIONS already sets -XX:OnOutOfMemoryError.
+case "$OPT $PENTAHO_DI_JAVA_OPTIONS" in
+  *OnOutOfMemoryError=*) ;;
+  *)
+    if [ "x$TRAY_OOM_MARKER" = "x" ]; then
+      TRAY_OOM_MARKER="${KETTLE_HOME:-$HOME}/.kettle/tray-worker.oom"
+    fi
+    OPT="$OPT \"-XX:OnOutOfMemoryError=touch '$TRAY_OOM_MARKER'\" \"-Dtray.oom.marker=$TRAY_OOM_MARKER\""
+    ;;
+esac
 export OPT
 "$DIR/spoon.sh" -main org.pentaho.di.www.Carte "$@"

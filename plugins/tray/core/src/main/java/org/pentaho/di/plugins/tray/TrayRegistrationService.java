@@ -344,6 +344,11 @@ public class TrayRegistrationService {
       }
     }
     log.logBasic( "Registered with Tray: state " + lease.workerState + ", heartbeat every " + heartbeatSeconds + " s" );
+    String kept = snapshot.lastExitReported();
+    if ( kept != null ) {
+      log.logError( "Tray knows this worker ran out of memory, but the marker stays and would be reported again: "
+        + kept );
+    }
     if ( drainAgain ) {
       drainNow();
     }

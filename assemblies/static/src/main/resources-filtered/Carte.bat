@@ -22,5 +22,13 @@ REM ***********************************************************************
 
 REM set OPT=%OPT% -Djava.security.auth.login.config=%JAAS_LOGIN_MODULE_CONFIG%
 REM set OPT=%OPT% -Dloginmodulename=%JAAS_LOGIN_MODULE_NAME%
+REM When the worker runs out of memory, leave a marker: the Tray plugin reports it when the worker starts again,
+REM so the runs Tray lost say why. Set TRAY_OOM_MARKER to put it elsewhere. Skipped when OPT or
+REM PENTAHO_DI_JAVA_OPTIONS already sets -XX:OnOutOfMemoryError.
+echo "%OPT% %PENTAHO_DI_JAVA_OPTIONS%" | findstr /C:"OnOutOfMemoryError=" >nul && goto trayOomDone
+if not defined TRAY_OOM_MARKER if defined KETTLE_HOME set "TRAY_OOM_MARKER=%KETTLE_HOME%\.kettle\tray-worker.oom"
+if not defined TRAY_OOM_MARKER set "TRAY_OOM_MARKER=%USERPROFILE%\.kettle\tray-worker.oom"
+SET "OPT=%OPT% "-XX:OnOutOfMemoryError=cmd /c type nul > \"%TRAY_OOM_MARKER%\"" "-Dtray.oom.marker=%TRAY_OOM_MARKER%""
+:trayOomDone
 call Spoon.bat -main org.pentaho.di.www.Carte %*
 popd
