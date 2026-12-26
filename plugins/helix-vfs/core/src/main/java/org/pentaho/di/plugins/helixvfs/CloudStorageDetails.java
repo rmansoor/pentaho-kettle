@@ -21,12 +21,15 @@ import io.github.rmansoor.vfs.VfsPath;
 import org.pentaho.di.connections.ConnectionDetails;
 import org.pentaho.di.connections.annotations.Encrypted;
 import org.pentaho.di.core.bowl.Bowl;
+import org.pentaho.di.core.encryption.Encr;
 import org.pentaho.di.core.variables.VariableSpace;
 import org.pentaho.metastore.persist.MetaStoreAttribute;
 import org.pentaho.metastore.persist.MetaStoreElementType;
+import org.pentaho.support.encryption.KettleTwoWayPasswordEncoder;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -34,9 +37,10 @@ import java.util.TreeMap;
  * A cloud storage connection of PDI (CWBA-395): a storage type of the shared library (s3, azure, gcs), the bucket or
  * container, an optional prefix, an authentication method, the provider's settings, and its secrets.
  * <p>
- * Kept in PDI's metastore like every other connection. The secrets are one field, {@link Encrypted}, so PDI's own
- * password encoding protects them at rest; they never go into a transformation or job file, which names the
- * connection only ({@code vfsc://<name>/<path>}). {@link #toString()} shows no secret.
+ * Kept in PDI's metastore like every other connection. Each secret is a field of its own, {@link Encrypted}. A secret
+ * that uses a variable is saved as written and resolved when the connection is used; a secret typed in is saved only
+ * with PDI's AES password encoder ({@link SecretStorage}). Secrets never go into a transformation or job file, which
+ * names the connection only ({@code vfsc://<name>/<path>}). {@link #toString()} shows no secret.
  */
 @MetaStoreElementType( name = "Cloud storage (VFS) connection",
   description = "A cloud storage connection (Amazon S3, Azure Blob Storage, Google Cloud Storage) used as vfsc://" )
@@ -58,8 +62,21 @@ public class CloudStorageDetails implements ConnectionDetails {
   @MetaStoreAttribute private String authMethod;
   /** The provider's settings (no secrets), as a JSON object. */
   @MetaStoreAttribute private String settings;
-  /** The provider's secrets, as a JSON object, encrypted by PDI. */
-  @MetaStoreAttribute @Encrypted private String secrets;
+  /** The secret fields of the offered providers (s3: secretKey, sessionToken; azure: sharedKey, sasToken,
+   * clientSecret; gcs: serviceAccountKey), one metastore attribute each. */
+  public static final List<String> SECRET_NAMES = List.of( "secretKey", "sessionToken", "sharedKey", "sasToken", "clientSecret", "serviceAccountKey" );
+
+  @MetaStoreAttribute @Encrypted private String secretKey;
+  @MetaStoreAttribute @Encrypted private String sessionToken;
+  @MetaStoreAttribute @Encrypted private String sharedKey;
+  @MetaStoreAttribute @Encrypted private String sasToken;
+  @MetaStoreAttribute @Encrypted private String clientSecret;
+  @MetaStoreAttribute @Encrypted private String serviceAccountKey;
+  /** Connections saved by the first versions of the plugin kept every secret in this one JSON value, encoded by PDI.
+   * It is read, so that they still work, and never written again: saving moves its secrets into their own fields. Not
+   * {@link Encrypted}: this class decodes it ({@link #earlierSecrets()}), because PDI's AES encoder refuses to read
+   * a value of PDI's own encoder, and the connection manager reads every connection at once. */
+  @MetaStoreAttribute private String secrets;
 
   private transient VariableSpace space;
   private transient CloudStorageComposite composite;
@@ -125,13 +142,66 @@ public class CloudStorageDetails implements ConnectionDetails {
     this.settings = settings;
   }
 
-  /** The metastore's form of the secrets; use {@link #secretsMap()}. */
+  /** The secrets as the first versions of the plugin kept them (JSON), for {@link #secretsMap()}; never written. */
   public String getSecrets() {
     return secrets;
   }
 
   public void setSecrets( String secrets ) {
     this.secrets = secrets;
+  }
+
+  public String getSecretKey() {
+    return secretKey;
+  }
+
+  public void setSecretKey( String secretKey ) {
+    this.secretKey = secretKey;
+  }
+
+  public String getSessionToken() {
+    return sessionToken;
+  }
+
+  public void setSessionToken( String sessionToken ) {
+    this.sessionToken = sessionToken;
+  }
+
+  public String getSharedKey() {
+    return sharedKey;
+  }
+
+  public void setSharedKey( String sharedKey ) {
+    this.sharedKey = sharedKey;
+  }
+
+  public String getSasToken() {
+    return sasToken;
+  }
+
+  public void setSasToken( String sasToken ) {
+    this.sasToken = sasToken;
+  }
+
+  public String getClientSecret() {
+    return clientSecret;
+  }
+
+  public void setClientSecret( String clientSecret ) {
+    this.clientSecret = clientSecret;
+  }
+
+  public String getServiceAccountKey() {
+    return serviceAccountKey;
+  }
+
+  public void setServiceAccountKey( String serviceAccountKey ) {
+    this.serviceAccountKey = serviceAccountKey;
+  }
+
+  /** Whether the connection still has secrets as the first versions of the plugin kept them: save it again. */
+  public boolean hasEarlierSecrets() {
+    return secrets != null && !secrets.isBlank();
   }
 
   public Map<String, String> settingsMap() {
@@ -142,12 +212,59 @@ public class CloudStorageDetails implements ConnectionDetails {
     settings = write( values );
   }
 
+  /** The secrets as written (references unresolved): the own fields, and any the connection kept the earlier way. */
   public Map<String, String> secretsMap() {
-    return read( secrets );
+    Map<String, String> out = new LinkedHashMap<>( earlierSecrets() );
+    put( out, "secretKey", secretKey );
+    put( out, "sessionToken", sessionToken );
+    put( out, "sharedKey", sharedKey );
+    put( out, "sasToken", sasToken );
+    put( out, "clientSecret", clientSecret );
+    put( out, "serviceAccountKey", serviceAccountKey );
+    return Collections.unmodifiableMap( out );
   }
 
+  /** Sets every secret field (an empty or missing value clears it) and drops the earlier JSON form. */
   public void secretsMap( Map<String, String> values ) {
-    secrets = write( values );
+    if ( values != null ) {
+      for ( String k : values.keySet() ) {
+        if ( !SECRET_NAMES.contains( k ) ) {
+          throw new IllegalArgumentException( "'" + k + "' is not a secret this connection can keep." );
+        }
+      }
+    }
+    secretKey = blankToNull( values == null ? null : values.get( "secretKey" ) );
+    sessionToken = blankToNull( values == null ? null : values.get( "sessionToken" ) );
+    sharedKey = blankToNull( values == null ? null : values.get( "sharedKey" ) );
+    sasToken = blankToNull( values == null ? null : values.get( "sasToken" ) );
+    clientSecret = blankToNull( values == null ? null : values.get( "clientSecret" ) );
+    serviceAccountKey = blankToNull( values == null ? null : values.get( "serviceAccountKey" ) );
+    secrets = null;
+  }
+
+  /** The secrets kept the earlier way, decoded: PDI's own encoding with its own decoder, whichever encoder is on now;
+   * an AES-encoded value with the configured (AES) encoder. */
+  private Map<String, String> earlierSecrets() {
+    if ( !hasEarlierSecrets() ) {
+      return Collections.emptyMap();
+    }
+    String json = secrets;
+    if ( json.startsWith( Encr.PASSWORD_ENCRYPTED_PREFIX ) ) {
+      json = new KettleTwoWayPasswordEncoder().decode( json, true );
+    } else if ( json.startsWith( SecretStorage.AES_PREFIX ) ) {
+      json = Encr.decryptPasswordOptionallyEncrypted( json );
+    }
+    return read( json );
+  }
+
+  private static void put( Map<String, String> out, String name, String value ) {
+    if ( value != null && !value.isEmpty() ) {
+      out.put( name, value );
+    }
+  }
+
+  private static String blankToNull( String v ) {
+    return v == null || v.isEmpty() ? null : v;
   }
 
   /** The library's connection, without secrets. */

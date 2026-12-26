@@ -14,6 +14,7 @@ package org.pentaho.di.plugins.helixvfs;
 
 import io.github.rmansoor.vfs.local.LocalProvider;
 import io.github.rmansoor.vfs.s3.S3Provider;
+import org.junit.After;
 import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
@@ -47,6 +48,11 @@ public class VfscTransformationTest {
   @BeforeClass
   public static void startPdi() throws Exception {
     connections = Pipelines.start();
+  }
+
+  @After
+  public void backToPdisOwnEncoder() throws Exception {
+    Pipelines.aesOff();
   }
 
   private Path localConnection( String name ) throws Exception {
@@ -99,7 +105,9 @@ public class VfscTransformationTest {
 
   @Test
   public void secretsAreInNeitherTheSavedTransformationNorTheLog() throws Exception {
-    // an S3 connection whose store can't be reached: the run fails, and says why, without the secret
+    // an S3 connection whose store can't be reached: the run fails, and says why, without the secret. The secret is
+    // typed in, so it is saved with PDI's AES password encoder on.
+    Pipelines.aesOn();
     StorageTypes.use( new S3Provider() );
     CloudStorageDetails d = new CloudStorageDetails();
     d.setName( "unreachable" );

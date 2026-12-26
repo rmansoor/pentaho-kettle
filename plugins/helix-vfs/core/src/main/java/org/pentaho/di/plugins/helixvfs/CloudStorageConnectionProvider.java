@@ -19,8 +19,13 @@ import io.github.rmansoor.vfs.VfsProvider;
 import org.pentaho.di.connections.ConnectionManager;
 import org.pentaho.di.connections.ConnectionProvider;
 import org.pentaho.di.core.exception.KettleException;
+import org.pentaho.di.core.variables.VariableSpace;
+import org.pentaho.di.core.variables.Variables;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The "Cloud storage (VFS)" type in PDI's connection manager. It is a plain connection type, not one of PDI's VFS
@@ -60,7 +65,11 @@ public class CloudStorageConnectionProvider implements ConnectionProvider<CloudS
     return getConnectionDetails( ConnectionManager.getInstance() );
   }
 
-  /** The problems the provider sees in the details, before anything is saved or opened; empty when there are none. */
+  /**
+   * The problems the provider sees in the details, before anything is saved or opened; empty when there are none.
+   * References are checked as they resolve here (the dialog's variables); one that only the run sets, such as a
+   * variable of the Load Secrets job entry, counts as given. A secret typed in is refused without the AES encoder.
+   */
   public static List<String> problems( CloudStorageDetails details ) {
     VfsProvider provider = StorageTypes.of( details.getStorageType() ).orElse( null );
     if ( provider == null ) {
@@ -69,11 +78,32 @@ public class CloudStorageConnectionProvider implements ConnectionProvider<CloudS
     if ( details.getContainer() == null || details.getContainer().isBlank() ) {
       return List.of( "The bucket or container is required." );
     }
-    try {
-      return provider.problems( details.toVfsConnection(), details.secretsMap() );
-    } catch ( VfsException | IllegalArgumentException e ) {
-      return List.of( e.getMessage() );
+    List<String> out = new ArrayList<>();
+    List<String> typedIn = SecretStorage.typedIn( details.secretsMap() );
+    if ( !typedIn.isEmpty() && !SecretStorage.aesEncoderOn() ) {
+      out.add( SecretStorage.refusal( typedIn ) );
     }
+    VariableSpace space = spaceOf( details );
+    Map<String, String> checked = new LinkedHashMap<>();
+    List<String> laterOnly = new ArrayList<>();
+    details.secretsMap().forEach( ( name, value ) -> {
+      String v = SecretStorage.isReference( value ) ? space.environmentSubstitute( value ) : value;
+      if ( SecretStorage.isReference( v ) ) {
+        laterOnly.add( name );
+      } else {
+        checked.put( name, v );
+      }
+    } );
+    try {
+      for ( String p : provider.problems( details.toVfsConnection(), checked ) ) {
+        if ( laterOnly.stream().noneMatch( n -> p.startsWith( "'" + n + "' is required" ) ) ) {
+          out.add( p );
+        }
+      }
+    } catch ( VfsException | IllegalArgumentException e ) {
+      out.add( e.getMessage() );
+    }
+    return out;
   }
 
   /** "Test": opens a client with the connection's own credentials and asks the store whether it answers. */
@@ -85,17 +115,41 @@ public class CloudStorageConnectionProvider implements ConnectionProvider<CloudS
     try {
       VfsConnection connection = details.toVfsConnection();
       VfsProvider provider = StorageTypes.of( connection.type() ).orElseThrow();
-      try ( VfsClient client = provider.open( connection, details.secretsMap() ) ) {
+      try ( VfsClient client = provider.open( connection, SecretStorage.resolve( details.secretsMap(), spaceOf( details ) ) ) ) {
         client.probe();
       }
       return true;
+    } catch ( IllegalStateException e ) {
+      throw new KettleException( "The connection can't be tested here: " + e.getMessage() );
     } catch ( VfsException e ) {
       // the library's messages hold no secret
       throw new KettleException( e.getMessage() );
     }
   }
 
-  @Override public CloudStorageDetails prepare( CloudStorageDetails details ) {
+  /**
+   * Called by PDI's connection manager before every save. Secrets kept the earlier way move into their own fields.
+   * Without the AES encoder a secret typed in is not saved at all (the dialog refuses it first, see
+   * {@link #problems}); the manager logs the reason and saves the rest.
+   */
+  @Override public CloudStorageDetails prepare( CloudStorageDetails details ) throws KettleException {
+    Map<String, String> secrets = new LinkedHashMap<>( details.secretsMap() );
+    List<String> dropped = new ArrayList<>();
+    if ( !SecretStorage.aesEncoderOn() ) {
+      for ( String name : SecretStorage.typedIn( secrets ) ) {
+        secrets.remove( name );
+        dropped.add( name );
+      }
+    }
+    details.secretsMap( secrets );
+    if ( !dropped.isEmpty() ) {
+      throw new KettleException( "Cloud storage connection '" + details.getName() + "' was saved without "
+        + String.join( ", ", dropped ) + ": " + SecretStorage.refusal( dropped ) );
+    }
     return details;
+  }
+
+  private static VariableSpace spaceOf( CloudStorageDetails details ) {
+    return details.getSpace() != null ? details.getSpace() : Variables.getADefaultVariableSpace();
   }
 }
