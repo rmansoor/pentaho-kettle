@@ -188,6 +188,18 @@ public class WorkerSnapshot {
     this.runKeys = runKeys;
   }
 
+  private OutOfMemoryMarker oomMarker = OutOfMemoryMarker.here();
+
+  /** For tests: where the out-of-memory marker is. */
+  void setOutOfMemoryMarker( OutOfMemoryMarker oomMarker ) {
+    this.oomMarker = oomMarker;
+  }
+
+  /** Tray took a registration (CWDI-451): the marker it carried counts once. Why it couldn't go, or null. */
+  String lastExitReported() {
+    return oomMarker.reported();
+  }
+
   /** When the process restarted in place (CWDI-459), and how that went; null before any restart. */
   private static volatile Instant restartedAt;
   private static volatile Map<String, Object> restartNote;
@@ -248,6 +260,11 @@ public class WorkerSnapshot {
     Map<String, Object> note = restartNote;
     if ( note != null ) {
       m.put( "restart", note );
+    }
+    // CWDI-451: the previous process ran out of memory
+    Map<String, Object> lastExit = oomMarker.lastExit();
+    if ( lastExit != null ) {
+      m.put( "lastExit", lastExit );
     }
     return m;
   }

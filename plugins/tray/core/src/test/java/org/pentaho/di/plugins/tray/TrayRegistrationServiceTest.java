@@ -153,6 +153,28 @@ public class TrayRegistrationServiceTest {
     assertEquals( 0, metrics.path( "slotsInUse" ).asInt() );
   }
 
+  /** CWDI-451: the worker ran out of memory before this start; Tray hears it once, then the marker goes. */
+  @Test
+  public void aMarkerIsSentWithTheRegistrationAndRemovedOnceTrayTookIt() throws Exception {
+    java.nio.file.Path marker = tmp.getRoot().toPath().resolve( "tray-worker.oom" );
+    java.nio.file.Files.write( marker, new byte[ 0 ] );
+    Instant at = Instant.parse( "2026-12-08T10:00:20Z" );
+    java.nio.file.Files.setLastModifiedTime( marker, java.nio.file.attribute.FileTime.from( at ) );
+    TrayConfig config = config( tray.url(), false );
+    WorkerSnapshot snapshot = new WorkerSnapshot( config, new SlaveServer( "worker-01", "h", "8081", null, null ),
+      () -> runs );
+    snapshot.setOutOfMemoryMarker( new OutOfMemoryMarker( marker, Instant.parse( "2026-12-08T10:01:00Z" ) ) );
+    service = new TrayRegistrationService( config, snapshot, new TrayClient( config, "10.1-test" ), executor,
+      new Backoff( 20, 200, new Random( 7 ) ), log, TimeUnit.MILLISECONDS, secretStore );
+    service.start();
+
+    assertTrue( await( () -> tray.heartbeats().size() >= 1, 3000 ) );
+    JsonNode exit = tray.requests.get( 0 ).body.path( "lastExit" );
+    assertEquals( "out_of_memory", exit.path( "reason" ).asText() );
+    assertEquals( at.toString(), exit.path( "at" ).asText() );
+    assertTrue( "removed once Tray took it", await( () -> !java.nio.file.Files.exists( marker ), 3000 ) );
+  }
+
   @Test
   public void runsAreReportedOnceTrayAcknowledgesThem() throws Exception {
     runs.add( run( "c1", "Running" ) );
