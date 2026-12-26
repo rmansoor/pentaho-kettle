@@ -1163,7 +1163,8 @@ public class CsvInput extends BaseStep implements StepInterface {
 
   String filenameValidatorForInputFiles( String filename ) {
     Repository rep = getTransMeta().getRepository();
-    if ( rep != null && rep.isConnected() && filename
+    // CWDI-458: a step with no file name gets the missing-filename message from init, not a NullPointerException
+    if ( rep != null && rep.isConnected() && filename != null && filename
       .contains( Const.INTERNAL_VARIABLE_ENTRY_CURRENT_DIRECTORY ) ) {
       return environmentSubstitute( filename.replace( Const.INTERNAL_VARIABLE_ENTRY_CURRENT_DIRECTORY,
         Const.INTERNAL_VARIABLE_TRANSFORMATION_FILENAME_DIRECTORY ) );
