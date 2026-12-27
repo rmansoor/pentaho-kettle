@@ -34,6 +34,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.HexFormat;
 import java.util.List;
 import org.apache.arrow.memory.BufferAllocator;
@@ -52,6 +54,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.pentaho.di.core.KettleEnvironment;
+import org.pentaho.di.core.logging.KettleLogStore;
 import org.pentaho.di.core.database.DatabaseMeta;
 import org.pentaho.di.trans.TransHopMeta;
 import org.pentaho.di.trans.TransMeta;
@@ -77,6 +80,8 @@ public class ServiceScanTest {
   private static File ktr;
   private static File after;
   private static String version;
+  /** The connection the pipeline uses, as the server puts it in a run's package. */
+  private static String connection;
   private static Connection keepAlive;
 
   private final TraySignature signatures = new TraySignature();
@@ -84,9 +89,17 @@ public class ServiceScanTest {
   private int status;
   private byte[] answer;
 
+  private static String oldHome;
+
   @BeforeClass
   public static void pipeline() throws Exception {
+    // A scan run of the Pentaho Server (CWDI-513) keeps its package's files under KETTLE_HOME: a folder of the test's.
+    org.junit.Assume.assumeTrue( "unset the environment variable KETTLE_HOME for these tests",
+      System.getenv( "KETTLE_HOME" ) == null );
+    oldHome = System.getProperty( "KETTLE_HOME" );
+    System.setProperty( "KETTLE_HOME", Files.createTempDirectory( "hds-scan-home" ).toString() );
     KettleEnvironment.init( false );
+    RunMasks.install();
     keepAlive = DriverManager.getConnection( "jdbc:h2:" + DB, "sa", "" );
     try ( Statement s = keepAlive.createStatement() ) {
       s.execute( "CREATE TABLE orders (\"id\" BIGINT, \"region\" VARCHAR(10), \"amount\" DECIMAL(12,2), \"order_day\" DATE)" );
@@ -99,6 +112,7 @@ public class ServiceScanTest {
     meta.setName( "orders_service" );
     DatabaseMeta db = new DatabaseMeta( "hds", "H2", "Native", "", DB, "-1", "sa", "" );
     meta.addDatabase( db );
+    connection = db.getXML();
     TableInputMeta in = new TableInputMeta();
     in.setDefault();
     in.setDatabaseMeta( db );
@@ -123,6 +137,14 @@ public class ServiceScanTest {
 
   @AfterClass
   public static void cleanUp() throws Exception {
+    KettleLogStore.getAppender().setFilter( null );
+    RunMasks.clear(); // the scan runs' passwords stay masked for a while after their end; other tests need none
+
+    if ( oldHome == null ) {
+      System.clearProperty( "KETTLE_HOME" );
+    } else {
+      System.setProperty( "KETTLE_HOME", oldHome );
+    }
     if ( keepAlive != null ) {
       keepAlive.close();
     }
@@ -158,9 +180,13 @@ public class ServiceScanTest {
   }
 
   private Answer call( String body ) throws Exception {
+    return call( body, new KettleRowOpener( null ) );
+  }
+
+  private Answer call( String body, TrayRowsServlet.Opener opener ) throws Exception {
     String signature = TraySignature.sign( TraySignature.key( SECRET ), "POST", PATH, NOW,
       String.format( "nonce-%012d", ++nonce ), body.getBytes( StandardCharsets.UTF_8 ) );
-    TrayRowsServlet servlet = new TrayRowsServlet( new KettleRowOpener( null ), () -> true, signatures, () -> SECRET,
+    TrayRowsServlet servlet = new TrayRowsServlet( opener, () -> true, signatures, () -> SECRET,
       () -> NOW, System::currentTimeMillis );
     HttpServletRequest request = mock( HttpServletRequest.class );
     HttpServletResponse response = mock( HttpServletResponse.class );
@@ -245,6 +271,79 @@ public class ServiceScanTest {
     assertTrue( a.end().get( "error" ).isNull() );
     assertEquals( "applied", a.end().get( "pushDown" ).get( "state" ).asText() );
     assertFalse( "the step after the service step didn't run", after.exists() || new File( dir, "after.txt" ).exists() );
+  }
+
+  private static final String RUN = "8f6d2c1e-5b7a-4e3d-9c2f-1a0b3c4d5e6f";
+  private static final String RUN_TOKEN = "run-token-for-scan-tests";
+
+  /** The body Tray sends for a scan run of the Pentaho Server: no path, the run instead. */
+  private static String serverBody( String version, String pushDown ) {
+    return body( version, pushDown, null ).replace( "\"source\":{\"type\":\"file\",\"path\":"
+      + JSON.valueToTree( ktr.getAbsolutePath() ) + "}", "\"source\":{\"type\":\"server\"},\"runId\":\"" + RUN
+      + "\",\"attempt\":1,\"serverUrl\":\"https://s/pentaho\"" );
+  }
+
+  /** What the server seals for the worker: the pipeline at the version the service pins. */
+  private static ServerRunPackage pack( String kind, Map<String, Object> more ) throws Exception {
+    Map<String, Object> p = new HashMap<>( Map.of( "version", 1, "runId", RUN, "attempt", 1, "workerId", "w1",
+      "token", RUN_TOKEN, "server", "https://s/pentaho", "kind", kind, "main", "/public/hds/orders.ktr",
+      "pipelines", Map.of( "/public/hds/orders.ktr", Files.readString( ktr.toPath() ) ) ) );
+    p.put( "limits", Map.of( "runSeconds", 60 ) );
+    p.put( "connections", List.of( connection ) );
+    p.putAll( more );
+    return JSON.readValue( JSON.writeValueAsBytes( p ), ServerRunPackage.class );
+  }
+
+  @Test
+  public void aScanRunOfTheServerReadsThePipelineFromItsPackage() throws Exception {
+    ServerRunPackage sealed = pack( "transformation", Map.of() );
+    List<String> asked = new ArrayList<>();
+    Answer a = call( serverBody( "1.4", PUSH ), new KettleRowOpener( null, r -> {
+      asked.add( r.runId + "/" + r.attempt );
+      return sealed;
+    } ) );
+    assertEquals( 200, status );
+    assertEquals( List.of( RUN + "/1" ), asked );
+    // The server sealed the pinned version: the filters are pushed down, as on a file of that version.
+    assertEquals( 24, a.rows().size() );
+    assertEquals( "applied", a.end().get( "pushDown" ).get( "state" ).asText() );
+    assertTrue( a.end().get( "error" ).isNull() );
+    assertFalse( "the step after the service step didn't run", after.exists() || new File( dir, "after.txt" ).exists() );
+    java.nio.file.Path runs = ServerRunFiles.inKettleHome( "w1" );
+    try ( java.util.stream.Stream<java.nio.file.Path> left = Files.exists( runs ) ? Files.list( runs )
+      : java.util.stream.Stream.empty() ) {
+      assertEquals( "the run's files are gone once the read ends", 0, left.count() );
+    }
+  }
+
+  @Test
+  public void aPackageThatIsNoTransformationToReadIsRefused() throws Exception {
+    for ( ServerRunPackage p : List.of( pack( "job", Map.of() ),
+      pack( "transformation", Map.of( "preview", Map.of( "step", "service", "rows", 10 ) ) ) ) ) {
+      Answer a = call( serverBody( "1.4", PUSH ), new KettleRowOpener( null, r -> p ) );
+      assertEquals( 500, status );
+      assertEquals( "start_failed", a.end().get( "error" ).asText() );
+    }
+  }
+
+  @Test
+  public void aRefusedClaimEndsTheScanBeforeAnyRow() throws Exception {
+    Answer a = call( serverBody( "1.4", PUSH ), new KettleRowOpener( null, r -> {
+      throw new ServerRunPackage.Refused( "the Pentaho Server doesn't give this worker the run (HTTP 404)" );
+    } ) );
+    assertEquals( 500, status );
+    assertEquals( "start_failed", a.end().get( "error" ).asText() );
+    assertTrue( a.end().get( "message" ).asText().contains( "refused" ) );
+  }
+
+  @Test
+  public void aRunOfTheServerIsReadOnlyAsAScan() throws Exception {
+    String plain = serverBody( "1.4", PUSH ).replaceAll( ",\"format\":\"arrow\",\"scan\":\\{.*\\}\\}$", "}" );
+    Answer a = call( plain, new KettleRowOpener( null, r -> {
+      throw new AssertionError( "nothing is claimed" );
+    } ) );
+    assertEquals( 500, status );
+    assertEquals( "start_failed", a.end().get( "error" ).asText() );
   }
 
   @Test

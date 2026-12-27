@@ -99,6 +99,12 @@ final class RunMasks {
     refresh();
   }
 
+  /** For tests: forgets every run's texts now, without waiting for their runs' time after the end. */
+  static void clear() {
+    BY_RUN.clear();
+    refresh();
+  }
+
   /** No run is going: there is nothing to hide. */
   static boolean none() {
     return all.isEmpty();

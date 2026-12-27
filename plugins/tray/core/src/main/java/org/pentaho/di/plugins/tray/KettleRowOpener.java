@@ -65,9 +65,16 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
   private static final ObjectMapper JSON = new ObjectMapper();
 
   private final SlaveServerConfig config;
+  /** Where a scan run's package comes from (CWDI-513); replaced in tests. */
+  private final KettleRunStarter.PackageSource packages;
 
   KettleRowOpener( SlaveServerConfig config ) {
+    this( config, KettleRunStarter.livePackages() );
+  }
+
+  KettleRowOpener( SlaveServerConfig config, KettleRunStarter.PackageSource packages ) {
     this.config = config;
+    this.packages = packages;
   }
 
   @Override
@@ -84,8 +91,37 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
   @Override
   public TrayRowsServlet.Reading open( TrayRunRequest r, String step, RowFeed feed, ScanSpec scan )
     throws TrayRunServlet.NotFoundException, KettleException {
-    Repository repository = r.repository ? KettleRunStarter.repository( config, r ) : null;
-    TransMeta meta = KettleRunStarter.loadTrans( r, repository );
+    if ( r.isServerRun() && scan == null ) {
+      throw new KettleException( "a run of the Pentaho Server is read here only as a data service scan" );
+    }
+    ServerRun server = null;
+    boolean opened = false;
+    try {
+      Repository repository;
+      TransMeta meta;
+      if ( r.isServerRun() ) {
+        // CWDI-513: the pipeline comes from the server, claimed and sealed for this worker, as for any of its runs.
+        KettleRunStarter.ServerTrans st = KettleRunStarter.serverTrans( r, packages );
+        server = st.run();
+        repository = server.repository;
+        meta = st.meta();
+      } else {
+        repository = r.repository ? KettleRunStarter.repository( config, r ) : null;
+        meta = KettleRunStarter.loadTrans( r, repository );
+      }
+      TrayRowsServlet.Reading reading = open( r, step, feed, scan, server, repository, meta );
+      opened = true;
+      return reading;
+    } finally {
+      if ( !opened && server != null ) {
+        server.ended();
+      }
+    }
+  }
+
+  private TrayRowsServlet.Reading open( TrayRunRequest r, String step, RowFeed feed, ScanSpec scan, ServerRun server,
+                                        Repository repository, TransMeta meta )
+    throws TrayRunServlet.NotFoundException, KettleException {
     if ( meta.findStep( step ) == null ) {
       throw new TrayRunServlet.NotFoundException( "no step '" + step + "' in transformation " + meta.getName() );
     }
@@ -93,10 +129,15 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
     ScanValues values = null;
     if ( scan != null ) {
       String version;
-      try {
-        version = SourcePushDown.version( meta, r.repository );
-      } catch ( java.io.IOException e ) {
-        version = null;
+      if ( server != null ) {
+        // The server sealed the version the service pins into the package itself, and named it in the scan.
+        version = scan.version;
+      } else {
+        try {
+          version = SourcePushDown.version( meta, r.repository );
+        } catch ( java.io.IOException e ) {
+          version = null;
+        }
       }
       KettleRunStarter.upstreamOnly( meta, step ); // nothing after the service step runs: no writes
       pushDown = SourcePushDown.apply( meta, scan, version );
@@ -169,6 +210,9 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
       public void start() throws KettleException {
         started = true;
         trans.startThreads();
+        if ( server != null ) {
+          server.started( trans::stopAll ); // the server's time limit for the run
+        }
       }
 
       @Override
@@ -184,6 +228,9 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
           String channel = trans.getLogChannelId();
           KettleLogStore.discardLines( channel, true );
           LoggingRegistry.getInstance().removeIncludingChildren( channel );
+          if ( server != null ) {
+            server.ended(); // its temporary files go; its passwords stay hidden a while for late log lines
+          }
         }
       }
     };
