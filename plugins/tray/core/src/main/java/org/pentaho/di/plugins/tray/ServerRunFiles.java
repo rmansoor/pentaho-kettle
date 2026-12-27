@@ -31,10 +31,13 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.util.EnumSet;
 import java.util.HexFormat;
+import java.util.Set;
 
 import org.pentaho.di.core.Const;
 import org.pentaho.di.core.logging.LogChannelInterface;
@@ -78,14 +81,57 @@ final class ServerRunFiles {
     }
   }
 
+  /**
+   * A new folder for one run, with a random part in its name, for this worker's user only. The worker's folder and the
+   * {@value #FOLDER} folder above it are closed to other users too, also when they were made before with wider rights.
+   */
   static Path create( Path parent, String runId, int attempt ) throws IOException {
-    Files.createDirectories( parent );
+    Path above = parent.toAbsolutePath().getParent();
+    if ( above != null && above.getFileName() != null && FOLDER.equals( above.getFileName().toString() ) ) {
+      ownerOnlyFolder( above );
+    }
+    ownerOnlyFolder( parent );
     String prefix = runId + "-" + attempt + "-";
     try {
-      return Files.createTempDirectory( parent, prefix,
-        PosixFilePermissions.asFileAttribute( PosixFilePermissions.fromString( "rwx------" ) ) ).toAbsolutePath();
+      Path made = Files.createTempDirectory( parent, prefix, PosixFilePermissions.asFileAttribute( OWNER_ONLY ) )
+        .toAbsolutePath();
+      closeToOthers( made );
+      return made;
     } catch ( UnsupportedOperationException notPosix ) {
       return Files.createTempDirectory( parent, prefix ).toAbsolutePath();
+    }
+  }
+
+  private static final Set<PosixFilePermission> OWNER_ONLY = PosixFilePermissions.fromString( "rwx------" );
+
+  /** Makes the folder (and those above it) when missing; the folder itself is then for its owner only. */
+  static void ownerOnlyFolder( Path folder ) throws IOException {
+    if ( !Files.isDirectory( folder, LinkOption.NOFOLLOW_LINKS ) ) {
+      if ( folder.getParent() != null ) {
+        Files.createDirectories( folder.getParent() );
+      }
+      try {
+        Files.createDirectory( folder, PosixFilePermissions.asFileAttribute( OWNER_ONLY ) );
+      } catch ( java.nio.file.FileAlreadyExistsException made ) {
+        // Made at the same moment by another run: its rights are set below
+      } catch ( UnsupportedOperationException notPosix ) {
+        Files.createDirectories( folder );
+      }
+    }
+    closeToOthers( folder );
+  }
+
+  /** Takes away the rights of group and others; skipped where files have no POSIX rights (Windows). */
+  private static void closeToOthers( Path folder ) throws IOException {
+    try {
+      Set<PosixFilePermission> now = Files.getPosixFilePermissions( folder, LinkOption.NOFOLLOW_LINKS );
+      if ( !OWNER_ONLY.containsAll( now ) ) {
+        Set<PosixFilePermission> mine = EnumSet.copyOf( now );
+        mine.retainAll( OWNER_ONLY );
+        Files.setPosixFilePermissions( folder, mine );
+      }
+    } catch ( UnsupportedOperationException notPosix ) {
+      // Windows: the rights of the folder above apply
     }
   }
 

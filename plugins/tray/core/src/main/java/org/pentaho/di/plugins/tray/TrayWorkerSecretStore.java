@@ -64,6 +64,7 @@ public class TrayWorkerSecretStore {
       if ( !Files.isRegularFile( file ) ) {
         return null;
       }
+      closeToOthers( file );
       String line = new String( Files.readAllBytes( file ), StandardCharsets.UTF_8 ).trim();
       int space = line.indexOf( ' ' );
       if ( space <= 0 || !line.substring( 0, space ).equals( workerId ) ) {
@@ -100,6 +101,21 @@ public class TrayWorkerSecretStore {
       warn( "Couldn't save the Tray worker secret to " + file + " (" + e.getMessage() + "). This Carte can't "
         + "register again as the same worker after a restart; an admin will have to reset its secret in Tray." );
       return false;
+    }
+  }
+
+  /** A file saved by an older version, or copied in by hand, may be readable by others: only its owner keeps rights. */
+  static void closeToOthers( Path file ) {
+    try {
+      java.util.Set<java.nio.file.attribute.PosixFilePermission> mine = java.util.EnumSet.of(
+        java.nio.file.attribute.PosixFilePermission.OWNER_READ, java.nio.file.attribute.PosixFilePermission.OWNER_WRITE );
+      if ( !mine.containsAll( Files.getPosixFilePermissions( file ) ) ) {
+        Files.setPosixFilePermissions( file, mine );
+      }
+    } catch ( UnsupportedOperationException notPosix ) {
+      // Windows: the folder's own rights apply
+    } catch ( IOException e ) {
+      warn( "Couldn't make " + file + " readable by its owner only: " + e.getClass().getSimpleName() );
     }
   }
 
