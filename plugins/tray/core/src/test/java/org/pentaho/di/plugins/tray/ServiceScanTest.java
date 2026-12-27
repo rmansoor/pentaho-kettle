@@ -138,6 +138,8 @@ public class ServiceScanTest {
   @AfterClass
   public static void cleanUp() throws Exception {
     KettleLogStore.getAppender().setFilter( null );
+    RunMasks.clear(); // the scan runs' passwords stay masked for a while after their end; other tests need none
+
     if ( oldHome == null ) {
       System.clearProperty( "KETTLE_HOME" );
     } else {
