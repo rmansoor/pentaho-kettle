@@ -22,6 +22,10 @@
 
 package org.pentaho.di.plugins.tray;
 
+import com.crosswalkdata.helix.tray.scan.ScanSpec;
+import com.crosswalkdata.helix.tray.scan.ScanValues;
+import com.crosswalkdata.helix.tray.scan.SourcePushDown;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
@@ -69,13 +73,44 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
   @Override
   public TrayRowsServlet.Reading open( TrayRunRequest r, String step, RowFeed feed )
     throws TrayRunServlet.NotFoundException, KettleException {
+    return open( r, step, feed, null );
+  }
+
+  /**
+   * With a scan (CWDI-492): only the steps that feed the service step run, the push-down is applied to the source
+   * when the pipeline is the version the service pins, and the rows go into the feed as values of the declared
+   * column types.
+   */
+  @Override
+  public TrayRowsServlet.Reading open( TrayRunRequest r, String step, RowFeed feed, ScanSpec scan )
+    throws TrayRunServlet.NotFoundException, KettleException {
     Repository repository = r.repository ? KettleRunStarter.repository( config, r ) : null;
     TransMeta meta = KettleRunStarter.loadTrans( r, repository );
     if ( meta.findStep( step ) == null ) {
       throw new TrayRunServlet.NotFoundException( "no step '" + step + "' in transformation " + meta.getName() );
     }
+    SourcePushDown.Outcome pushDown = null;
+    ScanValues values = null;
+    if ( scan != null ) {
+      String version;
+      try {
+        version = SourcePushDown.version( meta, r.repository );
+      } catch ( java.io.IOException e ) {
+        version = null;
+      }
+      KettleRunStarter.upstreamOnly( meta, step ); // nothing after the service step runs: no writes
+      pushDown = SourcePushDown.apply( meta, scan, version );
+      List<String> missing = ScanValues.missing( scan.columns, meta.getStepFields( step ) );
+      if ( !missing.isEmpty() ) {
+        throw new KettleException( "the service step '" + step + "' has no field " + String.join( ", ", missing )
+          + "; the service may need publishing again" );
+      }
+      values = new ScanValues( scan.columns, java.time.ZoneId.systemDefault() );
+    }
     meta.setVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE, r.trayJobId );
     List<Map<String, Object>> fields = fields( meta.getStepFields( step ) );
+    ScanValues converter = values;
+    SourcePushDown.Outcome outcome = pushDown;
 
     LogLevel logLevel = r.logLevel == null ? LogLevel.BASIC : LogLevel.getLogLevelForCode( r.logLevel );
     SimpleLoggingObject logObject =
@@ -94,7 +129,11 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
           return;
         }
         try {
-          feed.put( json( rowMeta, row ) );
+          if ( converter != null ) {
+            feed.put( converter.convert( rowMeta, row ) );
+          } else {
+            feed.put( json( rowMeta, row ) );
+          }
         } catch ( KettleValueException | JsonProcessingException e ) {
           throw new KettleStepException( "Tray rows: a value of step '" + step + "' can't be sent", e );
         }
@@ -106,6 +145,15 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
     trans.addTransListener( new TransAdapter() {
       @Override
       public void transFinished( Trans t ) {
+        if ( converter != null ) {
+          // A scan: a failing step stops the whole pipeline, and so does anything else that stops it before its end.
+          // Either way the rows are short, which a scan must never pass off as all of them. When the servlet stops
+          // it (the scan's limit, the caller gone), the feed is already closed and this end goes nowhere.
+          feed.end( t.getErrors() > 0
+            ? "the pipeline failed with " + t.getErrors() + " error(s); the worker's log says why"
+            : t.isStopped() ? "the pipeline was stopped on the worker before its end" : null );
+          return;
+        }
         feed.end( t.getErrors() > 0 && !t.isStopped()
           ? "the transformation failed with " + t.getErrors() + " error(s); the worker's log says why" : null );
       }
@@ -116,6 +164,11 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
       @Override
       public List<Map<String, Object>> fields() {
         return fields;
+      }
+
+      @Override
+      public SourcePushDown.Outcome pushDown() {
+        return outcome;
       }
 
       @Override

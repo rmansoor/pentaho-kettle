@@ -14,6 +14,11 @@
   <packaging>jar</packaging>
 
   <name>PDI Tray Plugin Core</name>
+  <properties>
+    <arrow.version>20.0.0</arrow.version>
+    <!-- The plugins' own, plus java.nio for Arrow's memory module (CWDI-492); PDI's start scripts open it too. -->
+    <maven-surefire-plugin.argLine> --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED </maven-surefire-plugin.argLine>
+  </properties>
 
   <!-- Kettle and its libraries (Jackson, Apache HttpClient, commons-vfs) come from PDI's own classpath at runtime. -->
   <dependencies>
@@ -35,6 +40,42 @@
       <artifactId>kettle-core</artifactId>
       <version>${pdi.version}</version>
       <classifier>tests</classifier>
+      <scope>test</scope>
+    </dependency>
+    <!-- CWDI-492: a data service scan's rows go out as an Arrow IPC stream; in the plugin's lib folder (Apache-2.0).
+         Jackson, commons-codec and SLF4J, which arrow-vector also needs, come from PDI's own classpath. -->
+    <dependency>
+      <groupId>org.apache.arrow</groupId>
+      <artifactId>arrow-vector</artifactId>
+      <version>${arrow.version}</version>
+      <exclusions>
+        <exclusion>
+          <groupId>com.fasterxml.jackson.core</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>com.fasterxml.jackson.datatype</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>commons-codec</groupId>
+          <artifactId>commons-codec</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.slf4j</groupId>
+          <artifactId>slf4j-api</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.arrow</groupId>
+      <artifactId>arrow-memory-unsafe</artifactId>
+      <version>${arrow.version}</version>
+    </dependency>
+    <!-- Tests read a pipeline's table from H2 with Table input. -->
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
       <scope>test</scope>
     </dependency>
     <!-- Opens the encrypted package of a server run; in the plugin's lib folder. -->

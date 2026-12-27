@@ -22,6 +22,10 @@
 
 package org.pentaho.di.plugins.tray;
 
+import com.crosswalkdata.helix.tray.scan.ArrowScanWriter;
+import com.crosswalkdata.helix.tray.scan.ScanSpec;
+import com.crosswalkdata.helix.tray.scan.SourcePushDown;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -89,6 +93,15 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
      */
     Reading open( TrayRunRequest request, String step, RowFeed feed )
       throws TrayRunServlet.NotFoundException, KettleException;
+
+    /** For a data service scan (CWDI-492); {@code scan} is null for plain rows. */
+    default Reading open( TrayRunRequest request, String step, RowFeed feed, ScanSpec scan )
+      throws TrayRunServlet.NotFoundException, KettleException {
+      if ( scan != null ) {
+        throw new KettleException( "this opener reads no scans" );
+      }
+      return open( request, step, feed );
+    }
   }
 
   /** A prepared transformation. */
@@ -100,6 +113,11 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
 
     /** Stops it, if it is still running, and lets go of what it holds. Called once, always. */
     void stop();
+
+    /** What a scan's push-down did; null for plain rows. */
+    default SourcePushDown.Outcome pushDown() {
+      return null;
+    }
   }
 
   record Limits( long maxRows, long maxBytes, long maxSeconds ) {
@@ -158,6 +176,7 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
     TrayRunRequest run;
     String step;
     Limits limits;
+    ScanSpec scan;
     try {
       JsonNode body = JSON.readTree( raw );
       if ( body != null && body.path( "kept" ).asBoolean( false ) ) {
@@ -174,6 +193,15 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
       }
       limits = new Limits( limit( body, "maxRows", MAX_ROWS ), limit( body, "maxBytes", MAX_BYTES ),
         limit( body, "maxSeconds", MAX_SECONDS ) );
+      String format = body.path( "format" ).asText( "ndjson" );
+      if ( !format.equals( "ndjson" ) && !format.equals( "arrow" ) ) {
+        throw new IllegalArgumentException( "format must be ndjson or arrow" );
+      }
+      boolean hasScan = body.has( "scan" ) && !body.path( "scan" ).isNull();
+      if ( hasScan != format.equals( "arrow" ) ) {
+        throw new IllegalArgumentException( "a data service scan is sent as arrow, and only a scan is" );
+      }
+      scan = hasScan ? ScanSpec.parse( body.path( "scan" ) ) : null;
     } catch ( JsonProcessingException e ) {
       badRequest( response, "the body is not valid JSON" );
       return;
@@ -191,7 +219,7 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
     ACTIVE.incrementAndGet();
     try {
       try {
-        reading = opener.get().open( run, step, feed );
+        reading = opener.get().open( run, step, feed, scan );
       } catch ( TrayRunServlet.NotFoundException e ) {
         TrayCallGuard.reply( response, HttpServletResponse.SC_NOT_FOUND,
           TrayCallGuard.error( "not_found", e.getMessage() ) );
@@ -205,7 +233,11 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
         RunGate.leave();
       }
       try {
-        stream( run, step, reading, feed, limits, response );
+        if ( scan != null ) {
+          streamArrow( run, step, scan, reading, feed, limits, response );
+        } else {
+          stream( run, step, reading, feed, limits, response );
+        }
       } finally {
         feed.close();
         reading.stop();
@@ -372,6 +404,94 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
       logBasic( "Tray rows " + run.trayJobId + ": the caller went away after " + rows + " rows" );
     } catch ( InterruptedException e ) {
       Thread.currentThread().interrupt();
+    }
+  }
+
+  /**
+   * A data service scan's rows (CWDI-492): an Arrow IPC stream of the declared columns, then one JSON end line. A batch
+   * goes out every {@link ArrowScanWriter#BATCH_ROWS} rows, or sooner when the pipeline is quiet. At the scan's limit
+   * the pipeline stops and the scan ends normally: the query needs no more. A limit of Tray's is reported as such,
+   * and Tray makes it an error.
+   */
+  private void streamArrow( TrayRunRequest run, String step, ScanSpec scan, Reading reading, RowFeed feed,
+                            Limits limits, HttpServletResponse response ) throws IOException {
+    try {
+      reading.start();
+    } catch ( KettleException | RuntimeException e ) {
+      logError( "Tray scan " + run.trayJobId + " could not start", e );
+      TrayCallGuard.reply( response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
+        TrayCallGuard.error( "start_failed", message( e ) ) );
+      return;
+    }
+    response.setStatus( HttpServletResponse.SC_OK );
+    response.setContentType( "application/vnd.apache.arrow.stream" );
+    OutputStream out = response.getOutputStream();
+    long rows = 0;
+    String stoppedBy = null;
+    String error = null;
+    long deadline = millis.getAsLong() + limits.maxSeconds() * 1000;
+    try ( ArrowScanWriter arrow = new ArrowScanWriter( scan.columns, out ) ) {
+      arrow.start();
+      while ( true ) {
+        if ( scan.limit > 0 && rows >= scan.limit ) {
+          break; // the query needs no more; the finally block stops the pipeline
+        }
+        long left = deadline - millis.getAsLong();
+        RowFeed.Item item = left <= 0 ? null : feed.take( Math.min( left, 200 ) );
+        if ( item == null ) {
+          if ( millis.getAsLong() >= deadline ) {
+            stoppedBy = "maxSeconds";
+            break;
+          }
+          arrow.flush(); // a quiet moment: send what has come so far
+          continue;
+        }
+        if ( item instanceof RowFeed.End end ) {
+          error = end.error();
+          break;
+        }
+        if ( !( item instanceof RowFeed.Values v ) ) {
+          error = "the scan got a row it can't send";
+          break;
+        }
+        if ( rows >= limits.maxRows() ) {
+          stoppedBy = "maxRows";
+          break;
+        }
+        if ( arrow.bytes() > limits.maxBytes() ) {
+          stoppedBy = "maxBytes";
+          break;
+        }
+        arrow.add( v.values() );
+        rows++;
+        if ( arrow.pending() >= ArrowScanWriter.BATCH_ROWS ) {
+          arrow.flush();
+        }
+      }
+      arrow.end();
+      SourcePushDown.Outcome pd = reading.pushDown();
+      Map<String, Object> end = new LinkedHashMap<>();
+      end.put( "end", true );
+      end.put( "rows", rows );
+      end.put( "truncated", stoppedBy != null );
+      end.put( "stoppedBy", stoppedBy );
+      end.put( "error", error );
+      if ( pd != null ) {
+        end.put( "pushDown", Map.of( "state", pd.state(), "notes", pd.notes() ) );
+      }
+      write( out, JSON.writeValueAsString( end ) );
+      out.flush();
+      logBasic( "Tray scan " + run.trayJobId + " of service " + scan.service + ": " + rows + " rows of step '" + step
+        + "'" + ( pd == null ? "" : ", push-down " + pd.state() + " " + pd.notes() )
+        + ( stoppedBy == null ? "" : ", stopped by " + stoppedBy ) + ( error == null ? "" : ", failed" ) );
+    } catch ( IOException e ) {
+      // The caller went away; the finally block stops the pipeline.
+      logBasic( "Tray scan " + run.trayJobId + ": the caller went away after " + rows + " rows" );
+    } catch ( InterruptedException e ) {
+      Thread.currentThread().interrupt();
+    } catch ( RuntimeException e ) {
+      // A value Arrow refused, or memory: the stream breaks off without its end line, which Tray reports as an error.
+      logError( "Tray scan " + run.trayJobId + " broke off", e );
     }
   }
 
