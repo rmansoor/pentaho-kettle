@@ -1,0 +1,114 @@
+name: helix-vfs-release
+
+# Cuts a release of the helix-vfs plugin (plugins/helix-vfs/RELEASING.md). Run it by hand from helix/11.1
+# (Actions > helix-vfs-release > Run workflow); nothing here runs on a push or a merge.
+#   1. checks the version: X.Y.Z or X.Y.Z-pre (semver); by default VERSION without -SNAPSHOT; its tag must be new
+#   2. builds and tests that exact version through helix-vfs.yml (the emulator tests included)
+#   3. commits "helix-vfs X.Y.Z", tags it helix-vfs-vX.Y.Z, commits the next X.Y.Z-SNAPSHOT, and pushes both commits and
+#      the tag in one atomic push (so nothing is published if the branch moved meanwhile: run it again)
+#   4. publishes the GitHub release helix-vfs-vX.Y.Z with helix-vfs-plugin-X.Y.Z.zip and its checksum
+# The release commits touch only plugins/helix-vfs and the version line of assemblies/plugins/pom.xml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, X.Y.Z or X.Y.Z-rc.N (empty = VERSION without -SNAPSHOT)
+        default: ''
+      next:
+        description: Next development version after a final release
+        type: choice
+        options: [minor, patch, major]
+        default: minor
+
+permissions:
+  contents: write
+  packages: read
+
+concurrency:
+  group: helix-vfs-release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      next: ${{ steps.v.outputs.next }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Release and next versions
+        id: v
+        env:
+          REQUESTED: ${{ inputs.version }}
+          NEXT: ${{ inputs.next }}
+        run: |
+          [ "$GITHUB_REF_NAME" = "helix/11.1" ] || { echo "::error::Run the release from helix/11.1, not $GITHUB_REF_NAME"; exit 1; }
+          vs=plugins/helix-vfs/scripts/version.sh
+          $vs check >/dev/null
+          version="${REQUESTED#helix-vfs-v}"; version="${version#v}"
+          version="${version:-$($vs release)}"
+          $vs valid "$version" >/dev/null
+          case "$version" in *-SNAPSHOT) echo "::error::$version is a snapshot version"; exit 1 ;; esac
+          if git ls-remote --exit-code --tags origin "refs/tags/helix-vfs-v$version" >/dev/null; then
+            echo "::error::Tag helix-vfs-v$version already exists"; exit 1
+          fi
+          if [[ "$version" == *-* ]]; then
+            prerelease=true; next="${version%%-*}-SNAPSHOT"
+          else
+            prerelease=false; next="$($vs next "$NEXT" "$version")"
+          fi
+          echo "Releasing $version; $GITHUB_REF_NAME goes on with $next"
+          { echo "version=$version"; echo "next=$next"; echo "prerelease=$prerelease"; } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    uses: ./.github/workflows/helix-vfs.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: helix-vfs-plugin
+          path: ${{ runner.temp }}/release
+      - name: Check the zip is the release
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          [ -f "helix-vfs-plugin-$VERSION.zip" ] || { echo "::error::the build made no helix-vfs-plugin-$VERSION.zip"; ls; exit 1; }
+          sha256sum "helix-vfs-plugin-$VERSION.zip" > "helix-vfs-plugin-$VERSION.zip.sha256"
+      - name: Commit, tag and push
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          NEXT: ${{ needs.prepare.outputs.next }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898231+github-actions[bot]@users.noreply.github.com'
+          vs=plugins/helix-vfs/scripts/version.sh
+          $vs set "$VERSION" >/dev/null
+          git commit -qam "helix-vfs $VERSION"
+          git tag -a "helix-vfs-v$VERSION" -m "helix-vfs $VERSION"
+          $vs set "$NEXT" >/dev/null
+          git diff --quiet || git commit -qam "helix-vfs: next development version $NEXT"
+          git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/helix-vfs-v$VERSION"
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          flags=()
+          [ "$PRERELEASE" = true ] && flags=(--prerelease)
+          cd "$RUNNER_TEMP/release"
+          gh release create "helix-vfs-v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag ${flags[@]+"${flags[@]}"} \
+            --title "helix-vfs $VERSION" --generate-notes "helix-vfs-plugin-$VERSION.zip" "helix-vfs-plugin-$VERSION.zip.sha256"

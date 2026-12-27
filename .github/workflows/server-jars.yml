@@ -200,12 +200,13 @@ jobs:
       - name: The helix-vfs zip keeps one file system per connection (#22) and carries no Kettle jar
         run: |
           set -euo pipefail
-          z=plugins/helix-vfs/assemblies/target/pdi-helix-vfs-plugin-11.1.0.0-SNAPSHOT.zip
+          HV=$(tr -d ' \t\r\n' < plugins/helix-vfs/VERSION)
+          z=plugins/helix-vfs/assemblies/target/helix-vfs-plugin-$HV.zip
           unzip -Z1 "$z" > helix-vfs-zip.txt
-          grep -qx 'helix-vfs/pdi-helix-vfs-core-11.1.0.0-SNAPSHOT.jar' helix-vfs-zip.txt \
-            || { echo "::error::$z has no pdi-helix-vfs-core jar"; exit 1; }
-          unzip -p "$z" helix-vfs/pdi-helix-vfs-core-11.1.0.0-SNAPSHOT.jar > helix-vfs-core.jar
-          unzip -Z1 helix-vfs-core.jar | grep -qx 'org/pentaho/di/plugins/helixvfs/MadeFolders.class' \
+          grep -qx "helix-vfs/helix-vfs-core-$HV.jar" helix-vfs-zip.txt \
+            || { echo "::error::$z has no helix-vfs-core jar"; exit 1; }
+          unzip -p "$z" "helix-vfs/helix-vfs-core-$HV.jar" > helix-vfs-core.jar
+          unzip -Z1 helix-vfs-core.jar | grep -qx 'com/crosswalkdata/helix/vfs/MadeFolders.class' \
             || { echo "::error::$z is older than #22 (no MadeFolders)"; exit 1; }
           if grep -E '/lib/kettle-(core|engine)-[^/]*\.jar$' helix-vfs-zip.txt; then
             echo "::error::$z carries its own Kettle; it must use the one it runs on"; exit 1
@@ -246,14 +247,15 @@ jobs:
             <packaging>zip</packaging>
           </project>
           POM
-          cp plugins/helix-vfs/assemblies/target/pdi-helix-vfs-plugin-11.1.0.0-SNAPSHOT.zip server-jars/pdi-helix-vfs-plugin.zip
+          HV=$(tr -d ' \t\r\n' < plugins/helix-vfs/VERSION)
+          cp "plugins/helix-vfs/assemblies/target/helix-vfs-plugin-$HV.zip" server-jars/helix-vfs-plugin.zip
           # a POM without a parent: the helix-vfs parent isn't published, and the zip has no dependencies of its own
           printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
             '<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">' \
-            '  <modelVersion>4.0.0</modelVersion>' '  <groupId>org.pentaho.di.plugins</groupId>' \
-            '  <artifactId>pdi-helix-vfs-plugin</artifactId>' '  <version>11.1.0.0-SNAPSHOT</version>' \
+            '  <modelVersion>4.0.0</modelVersion>' '  <groupId>com.crosswalkdata.helix</groupId>' \
+            '  <artifactId>helix-vfs-plugin</artifactId>' "  <version>$HV</version>" \
             '  <packaging>zip</packaging>' '  <description>Helix vfsc:// plugin for PDI (CWBA-395, CWBA-741)</description>' \
-            '</project>' > server-jars/pdi-helix-vfs-plugin.pom
+            '</project>' > server-jars/helix-vfs-plugin.pom
 
       - uses: actions/upload-artifact@v4
         with:

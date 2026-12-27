@@ -3,9 +3,16 @@ name: helix-vfs
 # Builds and tests the cloud storage connections plugin, plugins/helix-vfs (CWBA-395): vfsc:// for PDI over the shared
 # storage library rmansoor/vfs. The end-to-end tests run real transformations against Amazon S3 (MinIO), Azure Blob
 # Storage (Azurite) and Google Cloud Storage (fake-gcs-server) in Docker; here they must run, not be skipped.
-# The plugin zip is kept as the artifact "pdi-helix-vfs-plugin".
+# The plugin zip is kept as the artifact "helix-vfs-plugin". helix-vfs-release.yml calls this workflow with the
+# version to release.
 
 on:
+  workflow_call:
+    inputs:
+      version:
+        description: Release version to build (X.Y.Z or X.Y.Z-rc.N); empty builds VERSION as it is
+        type: string
+        default: ''
   push:
     branches: [ 'helix/11.1' ]
     paths: [ 'plugins/helix-vfs/**', 'core/src/main/java/org/pentaho/di/core/vfs/**', '.github/workflows/helix-vfs.yml' ]
@@ -18,7 +25,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: helix-vfs-${{ github.ref }}
+  group: helix-vfs-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,6 +34,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+      - name: The plugin's own version (VERSION, its poms and the plugins assembly agree)
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          [ -z "$RELEASE_VERSION" ] || plugins/helix-vfs/scripts/version.sh set "$RELEASE_VERSION"
+          plugins/helix-vfs/scripts/version.sh check
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -113,17 +126,18 @@ jobs:
 
       - name: Check the plugin zip
         run: |
-          z=$(ls plugins/helix-vfs/assemblies/target/pdi-helix-vfs-plugin-*.zip)
+          HV=$(tr -d ' \t\r\n' < plugins/helix-vfs/VERSION)
+          z=$(ls plugins/helix-vfs/assemblies/target/helix-vfs-plugin-*.zip)
           unzip -l "$z" | awk '{print $4}' > zip.txt
-          grep -qx 'helix-vfs/pdi-helix-vfs-core-11.1.0.0-SNAPSHOT.jar' zip.txt
+          grep -qx "helix-vfs/helix-vfs-core-$HV.jar" zip.txt
           for j in vfs-core vfs-commons vfs-s3 vfs-azure vfs-gcs jackson-datatype-jsr310; do grep -q "^helix-vfs/lib/$j-" zip.txt; done
           # PDI has these; a second copy in the plugin would clash
           ! grep -E '^helix-vfs/lib/(commons-vfs2|slf4j-|kettle-|jackson-(core|databind|annotations)-)' zip.txt
 
       - uses: actions/upload-artifact@v4
         with:
-          name: pdi-helix-vfs-plugin
-          path: plugins/helix-vfs/assemblies/target/pdi-helix-vfs-plugin-*.zip
+          name: helix-vfs-plugin
+          path: plugins/helix-vfs/assemblies/target/helix-vfs-plugin-*.zip
           retention-days: 30
           if-no-files-found: error
 

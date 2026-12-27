@@ -151,9 +151,9 @@
                 <fail message="linux zip: no helix-vfs plugin (vfsc://) in data-integration/plugins/helix-vfs">
                   <condition><not><available file="${l}/data-integration/plugins/helix-vfs" type="dir"/></not></condition>
                 </fail>
-                <fail message="linux zip: data-integration/plugins/helix-vfs has no pdi-helix-vfs-core jar">
+                <fail message="linux zip: data-integration/plugins/helix-vfs has no helix-vfs-core jar">
                   <condition><resourcecount when="equal" count="0">
-                    <fileset dir="${l}/data-integration/plugins/helix-vfs" includes="pdi-helix-vfs-core-*.jar"/>
+                    <fileset dir="${l}/data-integration/plugins/helix-vfs" includes="helix-vfs-core-*.jar"/>
                   </resourcecount></condition>
                 </fail>
                 <fail message="linux zip: a stock Carte login (data-integration/pwd) is in the package">
@@ -195,9 +195,9 @@
                 <fail message="windows zip: no helix-vfs plugin (vfsc://) in data-integration/plugins/helix-vfs">
                   <condition><not><available file="${w}/data-integration/plugins/helix-vfs" type="dir"/></not></condition>
                 </fail>
-                <fail message="windows zip: data-integration/plugins/helix-vfs has no pdi-helix-vfs-core jar">
+                <fail message="windows zip: data-integration/plugins/helix-vfs has no helix-vfs-core jar">
                   <condition><resourcecount when="equal" count="0">
-                    <fileset dir="${w}/data-integration/plugins/helix-vfs" includes="pdi-helix-vfs-core-*.jar"/>
+                    <fileset dir="${w}/data-integration/plugins/helix-vfs" includes="helix-vfs-core-*.jar"/>
                   </resourcecount></condition>
                 </fail>
                 <fail message="windows zip: a stock Carte login (data-integration/pwd) is in the package">
