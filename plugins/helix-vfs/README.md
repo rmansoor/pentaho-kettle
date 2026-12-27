@@ -1,4 +1,4 @@
-# Cloud storage connections for PDI (`vfsc://`)
+# Helix cloud storage connections for PDI (`vfsc://`)
 
 This plugin lets PDI read and write Amazon S3 (and S3-compatible stores such as MinIO), Azure Blob Storage / Data
 Lake Gen2, and Google Cloud Storage through **named connections**. A transformation or job refers to a file as:
@@ -17,9 +17,20 @@ server uses for its own VFS connections. It adds a new scheme, `vfsc`, and leave
 
 Jira: CWBA-395.
 
+## Version, name and licence
+
+The plugin has its own semantic version, in `VERSION` (now `0.1.0-SNAPSHOT`), which has nothing to do with the version
+of PDI it is built for. The jar is `helix-vfs-core-<version>.jar` and the zip `helix-vfs-plugin-<version>.zip`
+(Maven group `com.crosswalkdata.helix`); the Java package is `com.crosswalkdata.helix.vfs`; the jar's manifest names
+CrossWalk Data as its vendor. What stays as it was, so that saved connections and runs keep working: the `vfsc` scheme,
+the metastore element type name "Cloud storage (VFS) connection" (what PDI stores a connection under; a Java class
+name is never stored), and the plugin and extension point ids. See [RELEASING.md](RELEASING.md) for versions and
+releases. The plugin is CrossWalk Data's proprietary software with its source visible: see [LICENSE.txt](LICENSE.txt)
+and [NOTICE.txt](NOTICE.txt).
+
 ## Installing
 
-Unzip `pdi-helix-vfs-plugin-<version>.zip`:
+Unzip `helix-vfs-plugin-<version>.zip`:
 
 | Where PDI runs | Folder |
 |---|---|
@@ -133,7 +144,7 @@ worker its own connection with the same name, or keep such files on the server.
 mvn -f plugins/helix-vfs/pom.xml verify -Dhelixvfs.emulators.required=true
 ```
 
-- Builds the plugin and its zip (`assemblies/target/pdi-helix-vfs-plugin-*.zip`).
+- Builds the plugin and its zip (`assemblies/target/helix-vfs-plugin-*.zip`).
 - The end-to-end tests run real transformations in Docker against MinIO, Azurite and fake-gcs-server.
   - Without Docker they are skipped.
   - With `-Dhelixvfs.emulators.required=true` they fail instead of being skipped. CI

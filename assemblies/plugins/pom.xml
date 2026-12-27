@@ -48,7 +48,8 @@
     <rss-plugin.version>${project.version}</rss-plugin.version>
     <tray-plugin.version>${project.version}</tray-plugin.version>
     <!-- vfsc:// cloud storage connections (CWBA-395); a worker runs Helix pipelines with them through the run's grant (CWBA-741) -->
-    <pdi-helix-vfs-plugin.version>${project.version}</pdi-helix-vfs-plugin.version>
+    <!-- its own semantic version (plugins/helix-vfs/VERSION; scripts/version.sh keeps this line in step) -->
+    <helix-vfs-plugin.version>0.1.0-SNAPSHOT</helix-vfs-plugin.version>
     <infobright-bulk-loader-plugin.version>${project.version}</infobright-bulk-loader-plugin.version>
     <excel-plugin.version>${project.version}</excel-plugin.version>
     <ldap-plugin.version>${project.version}</ldap-plugin.version>
@@ -337,9 +338,9 @@
       </exclusions>
     </dependency>
     <dependency>
-      <groupId>org.pentaho.di.plugins</groupId>
-      <artifactId>pdi-helix-vfs-plugin</artifactId>
-      <version>${pdi-helix-vfs-plugin.version}</version>
+      <groupId>com.crosswalkdata.helix</groupId>
+      <artifactId>helix-vfs-plugin</artifactId>
+      <version>${helix-vfs-plugin.version}</version>
       <type>zip</type>
       <exclusions>
         <exclusion>

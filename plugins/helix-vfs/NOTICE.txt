@@ -1,0 +1,20 @@
+helix-vfs (the Helix cloud storage connections plugin for PDI)
+Copyright (c) 2026 CrossWalk Data. All rights reserved.
+
+Source files
+------------
+Every source file of this plugin was written by CrossWalk Data for it (CWBA-395, CWBA-741, CWBA-787 and later) and carries
+the CrossWalk Data header. No file was carried over from Pentaho or other sources: it was checked on 27 December 2026
+by comparing each Java file with the sources of the other plugins in this repository (the overlap found was the
+boilerplate of a lifecycle listener, a few lines). The Business Source License headers this plugin had at first, from
+the template of the repository it lives in, were replaced by the CrossWalk Data header.
+
+Libraries in the plugin's zip (lib/)
+------------------------------------
+- vfs-core, vfs-commons, vfs-s3, vfs-azure and vfs-gcs (0.1.0): the VFS library, Apache License 2.0
+  (https://github.com/rmansoor/vfs).
+- The cloud SDKs those use (AWS SDK for Java 2.x, the Azure SDKs with OkHttp, Google Cloud Storage and its HTTP and
+  authentication libraries) and their dependencies (Guava, protobuf, Kotlin's standard library, Reactor and others)
+  are the libraries of their own projects. They keep their own licences, which this notice does not restate: the
+  licence review of the jars that CrossWalk Data distributes is CWBA-991. The plugin does not carry PDI's own jars
+  (kettle-core, commons-vfs2, slf4j, Jackson's core): PDI's copy is used.

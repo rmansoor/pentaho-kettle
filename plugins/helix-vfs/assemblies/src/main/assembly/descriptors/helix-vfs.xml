@@ -1,14 +1,4 @@
-<!-- ******************************************************************************
- *
- * Pentaho
- *
- * Copyright (C) 2026 by Pentaho Canada Inc. : http://www.pentaho.com
- *
- * Use of this software is governed by the Business Source License included
- * in the LICENSE.TXT file.
- *
- * Change Date: 2030-06-15
- ******************************************************************************* -->
+<!-- Copyright (c) 2026 CrossWalk Data. All rights reserved. See LICENSE.txt. -->
 <assembly>
   <id>helix-vfs-plugin</id>
   <formats>
@@ -20,7 +10,7 @@
     <dependencySet>
       <outputDirectory>.</outputDirectory>
       <includes>
-        <include>org.pentaho.di.plugins:pdi-helix-vfs-core:jar</include>
+        <include>com.crosswalkdata.helix:helix-vfs-core:jar</include>
       </includes>
       <useProjectArtifact>false</useProjectArtifact>
     </dependencySet>
@@ -31,7 +21,7 @@
       <useProjectArtifact>false</useProjectArtifact>
       <outputFileNameMapping>${artifact.artifactId}-${artifact.baseVersion}${dashClassifier?}.${artifact.extension}</outputFileNameMapping>
       <excludes>
-        <exclude>org.pentaho.di.plugins:pdi-helix-vfs-core</exclude>
+        <exclude>com.crosswalkdata.helix:helix-vfs-core</exclude>
         <!-- from PDI: one copy only, in PDI's own lib -->
         <exclude>org.apache.commons:commons-vfs2</exclude>
         <exclude>org.slf4j:*</exclude>
