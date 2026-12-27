@@ -453,6 +453,48 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
     return withValues( meta, parameters, variables );
   }
 
+  /** A data service scan that is a run of the Pentaho Server (CWDI-513): its prepared run and main transformation. */
+  record ServerTrans( ServerRun run, TransMeta meta ) {
+  }
+
+  /**
+   * Claims a scan run's package from the Pentaho Server, as for any run of the server, and loads its transformation
+   * with the package's values. A scan reads one step of a transformation: a package for a job or a preview is refused.
+   * The caller ends the run ({@link ServerRun#ended}) when the read ends; this does when it can't load.
+   */
+  static ServerTrans serverTrans( TrayRunRequest r, PackageSource packages ) throws KettleException {
+    ServerRunPackage p;
+    try {
+      p = packages.fetch( r );
+    } catch ( ServerRunClaim.Unreachable e ) {
+      throw new KettleException( "couldn't reach the Pentaho Server for the scan: " + e.getMessage() );
+    } catch ( ServerRunPackage.Refused e ) {
+      throw new KettleException( "the scan's package was refused: " + e.getMessage() );
+    }
+    if ( !"transformation".equals( p.kind() ) || p.preview() != null ) {
+      throw new KettleException( "the scan's package isn't a transformation to read: refused" );
+    }
+    ServerRun run;
+    try {
+      run = ServerRun.prepare( p, ServerRunFiles.inKettleHome( p.workerId() ), new LogChannel( "TrayServerScan" ) );
+    } catch ( ServerRunPackage.Refused e ) {
+      throw new KettleException( "the scan's package was refused: " + e.getMessage() );
+    }
+    boolean loaded = false;
+    try {
+      TransMeta meta = withValues( (TransMeta) serverMain( run.repository, p.variablesOrNone() ), p.parametersOrNone(),
+        p.variablesOrNone() );
+      loaded = true;
+      return new ServerTrans( run, meta );
+    } catch ( RunCannotStart e ) {
+      throw e.masked(); // while the run's passwords are still known
+    } finally {
+      if ( !loaded ) {
+        run.ended();
+      }
+    }
+  }
+
   /** The pipeline a run's package names: whatever keeps it from loading is the pipeline's (CWDI-387). */
   private static Object serverMain( Repository repository, Map<String, String> runVariables ) throws KettleException {
     return MissingConnectors.load( () -> ServerRunRepository.main( repository ), RunCannotStart.Load.PACKAGE,
