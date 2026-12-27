@@ -145,17 +145,11 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
     trans.addTransListener( new TransAdapter() {
       @Override
       public void transFinished( Trans t ) {
-        if ( converter != null ) {
-          // A scan: a failing step stops the whole pipeline, and so does anything else that stops it before its end.
-          // Either way the rows are short, which a scan must never pass off as all of them. When the servlet stops
-          // it (the scan's limit, the caller gone), the feed is already closed and this end goes nowhere.
-          feed.end( t.getErrors() > 0
-            ? "the pipeline failed with " + t.getErrors() + " error(s); the worker's log says why"
-            : t.isStopped() ? "the pipeline was stopped on the worker before its end" : null );
-          return;
-        }
-        feed.end( t.getErrors() > 0 && !t.isStopped()
-          ? "the transformation failed with " + t.getErrors() + " error(s); the worker's log says why" : null );
+        // CWDI-509: Kettle stops the whole transformation when a step fails, so "stopped" doesn't mean "stopped on
+        // purpose". Errors always fail the read, scan or not. When the servlet stops it (a limit, the caller gone),
+        // the feed is already closed and this end goes nowhere; any other stop (the memory guard, an administrator)
+        // cut the rows short, which a read must never pass off as all of them.
+        feed.end( endError( t ) );
       }
     } );
     return new TrayRowsServlet.Reading() {
@@ -193,6 +187,18 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
         }
       }
     };
+  }
+
+  /**
+   * Why a read of rows ended early, or null when the transformation ran to its end: the failed step and the first
+   * error line it logged (as Tray shows for a failed run, CWDI-437), with any password of the run masked.
+   */
+  static String endError( Trans t ) {
+    if ( t.getErrors() > 0 ) {
+      String why = RunErrors.of( t, false );
+      return "the transformation failed: " + RunMasks.mask( why == null ? RunErrors.count( t.getErrors() ) : why );
+    }
+    return t.isStopped() ? "the transformation was stopped on the worker before its end" : null;
   }
 
   static List<Map<String, Object>> fields( RowMetaInterface rowMeta ) {

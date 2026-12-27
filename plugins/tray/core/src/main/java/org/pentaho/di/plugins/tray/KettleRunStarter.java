@@ -212,8 +212,9 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
           @Override
           public void transFinished( Trans t ) {
             if ( rows != null ) {
-              PreviewRows.ended( r.trayJobId, rows, t.getErrors() > 0 && !t.isStopped()
-                ? "the transformation failed with " + t.getErrors() + " error(s); the worker's log says why" : null );
+              // CWDI-509: a failed step also marks the transformation stopped, so errors decide alone. A stop
+              // without errors is the preview having its rows, or Tray stopping the run: the kept rows stand.
+              PreviewRows.ended( r.trayJobId, rows, t.getErrors() > 0 ? KettleRowOpener.endError( t ) : null );
             }
             work.server.ended();
           }
