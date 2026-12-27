@@ -38,11 +38,15 @@ final class RowFeed {
   static final int CAPACITY = 1024;
 
   /** What {@link #take} gives back. */
-  sealed interface Item permits Row, End {
+  sealed interface Item permits Row, Values, End {
   }
 
   /** One row, already written as a JSON array. */
   record Row( String json ) implements Item {
+  }
+
+  /** One row of a data service scan (CWDI-492): its values, already in the declared column types. */
+  record Values( Object[] values ) implements Item {
   }
 
   /** The transformation ended; {@code error} is null when it went well. */
@@ -54,7 +58,15 @@ final class RowFeed {
 
   /** From the step's thread. Waits while the queue is full; returns false once the feed is closed. */
   boolean put( String json ) {
-    Row row = new Row( json );
+    return offer( new Row( json ) );
+  }
+
+  /** As {@link #put(String)}, for a scan's row. */
+  boolean put( Object[] values ) {
+    return offer( new Values( values ) );
+  }
+
+  private boolean offer( Item row ) {
     try {
       while ( !closed ) {
         if ( queue.offer( row, 100, TimeUnit.MILLISECONDS ) ) {

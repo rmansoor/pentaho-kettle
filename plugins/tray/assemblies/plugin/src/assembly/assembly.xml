@@ -33,6 +33,12 @@
       <outputDirectory>lib</outputDirectory>
       <includes>
         <include>com.nimbusds:nimbus-jose-jwt:jar</include>
+        <!-- CWDI-492: Arrow for data service scans -->
+        <include>org.apache.arrow:arrow-vector:jar</include>
+        <include>org.apache.arrow:arrow-format:jar</include>
+        <include>org.apache.arrow:arrow-memory-core:jar</include>
+        <include>org.apache.arrow:arrow-memory-unsafe:jar</include>
+        <include>com.google.flatbuffers:flatbuffers-java:jar</include>
       </includes>
     </dependencySet>
   </dependencySets>
