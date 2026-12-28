@@ -108,7 +108,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          .github/ci-mvn.sh -B -ntp -pl core package -Dtest='StagedPluginChangesTest,KettleVFSTest,KettleVFSRunVariablesTest' -Dsurefire.failIfNoSpecifiedTests=false
+          # install, not package: later steps need this branch's kettle-core and its tests jar from the local repository.
+          # Otherwise Maven's daily snapshot check fetches GitHub Packages' older kettle-core, which has no tests jar.
+          .github/ci-mvn.sh -B -ntp -pl core install -Dtest='StagedPluginChangesTest,KettleVFSTest,KettleVFSRunVariablesTest' -Dsurefire.failIfNoSpecifiedTests=false
 
       - name: kettle-core carries the Helix changes
         run: |
