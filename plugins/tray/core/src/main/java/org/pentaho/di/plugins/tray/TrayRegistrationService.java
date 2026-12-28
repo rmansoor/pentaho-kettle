@@ -132,6 +132,7 @@ public class TrayRegistrationService {
     TrayRegistrationService service = new TrayRegistrationService( config, snapshot,
       new TrayClient( config, version ), executor, new Backoff(), log, TimeUnit.SECONDS,
       TrayWorkerSecretStore.inKettleHome() );
+    warnAboutSharing( config, snapshot.runKeys() != null, System.getenv(), kettleProperties(), log );
     PdiPluginsCli cli = PdiPluginsCli.ofThisPdi();
     if ( cli.available() ) {
       service.pluginSync = new PluginSyncAgent( service.host(), cli::run,
@@ -277,6 +278,29 @@ public class TrayRegistrationService {
     } catch ( IOException e ) {
       log.logError( "This worker can't take runs of the Pentaho Server: its keys in " + file + " can't be used: "
         + e.getMessage() + ". Without that file it makes new keys, and an administrator must approve them in Tray" );
+    }
+  }
+
+  /** Logs the advice of {@link WorkerSharing} (CWBA-1192), one line each. */
+  static void warnAboutSharing( TrayConfig config, boolean holdsRunKeys, java.util.Map<String, String> env,
+                                java.util.Properties kettleProperties, LogChannelInterface log ) {
+    for ( String w : WorkerSharing.warnings( config, holdsRunKeys, env, kettleProperties ) ) {
+      log.logMinimal( "WARN " + w );
+    }
+  }
+
+  /** This worker's kettle.properties, or null when there is none or it can't be read. */
+  private static java.util.Properties kettleProperties() {
+    java.nio.file.Path f = java.nio.file.Paths.get( org.pentaho.di.core.Const.getKettlePropertiesFilename() );
+    if ( !java.nio.file.Files.isRegularFile( f ) ) {
+      return null;
+    }
+    java.util.Properties p = new java.util.Properties();
+    try ( java.io.Reader r = java.nio.file.Files.newBufferedReader( f, java.nio.charset.StandardCharsets.UTF_8 ) ) {
+      p.load( r );
+      return p;
+    } catch ( java.io.IOException | RuntimeException e ) {
+      return null;
     }
   }
 
