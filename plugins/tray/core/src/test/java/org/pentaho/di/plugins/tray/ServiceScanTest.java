@@ -403,4 +403,41 @@ public class ServiceScanTest {
     call( body( version, PUSH, null ).replace( "\"type\":\"BIGINT\"", "\"type\":\"LONG\"" ) );
     assertEquals( 400, status );
   }
+
+  // ------------------------------------------------------------------ CWDI-511: a pushed LIMIT stops at the service step
+
+  @Test
+  public void withEveryFilterAppliedTheScanStopsAfterStopAfterRows() throws Exception {
+    Answer a = call( body( version, PUSH.replace( "\"limit\":null", "\"limit\":null,\"stopAfter\":5" ), null ) );
+    assertEquals( String.valueOf( a.end() ), 200, status );
+    assertEquals( 5, a.rows().size() );
+    for ( Object[] r : a.rows() ) {
+      assertEquals( "eu", r[ 1 ] ); // every row reaching the service step meets the pushed filters
+    }
+    assertEquals( 5, a.end().get( "rows" ).asInt() );
+    assertTrue( a.end().get( "error" ).isNull() );
+    assertTrue( "not a cut: the query needs no more", a.end().get( "stoppedBy" ).isNull() );
+    assertEquals( "applied", a.end().get( "pushDown" ).get( "state" ).asText() );
+    assertTrue( a.end().get( "pushDown" ).get( "notes" ).toString(),
+      a.end().get( "pushDown" ).get( "notes" ).toString().contains( "stops after 5 rows at the service step" ) );
+  }
+
+  @Test
+  public void aFilterLeftOutKeepsEveryRow() throws Exception {
+    String withUnwritable = PUSH.replace( "\"filters\":[", "\"filters\":[{\"column\":\"region\",\"op\":\"LIKE_PREFIX\","
+      + "\"values\":[5]}," ).replace( "\"limit\":null", "\"limit\":null,\"stopAfter\":5" );
+    Answer a = call( body( version, withUnwritable, null ) );
+    assertEquals( String.valueOf( a.end() ), 200, status );
+    assertEquals( 24, a.rows().size() ); // the two other filters, but no stop: the engine still filters these rows
+    assertTrue( a.end().get( "pushDown" ).get( "notes" ).toString(),
+      a.end().get( "pushDown" ).get( "notes" ).toString().contains( "no stop after 5 rows" ) );
+  }
+
+  @Test
+  public void onAnotherVersionStopAfterIsIgnored() throws Exception {
+    Answer a = call( body( "sha256:0000", PUSH.replace( "\"limit\":null", "\"limit\":null,\"stopAfter\":5" ), null ) );
+    assertEquals( 200, status );
+    assertEquals( 1000, a.rows().size() ); // nothing applied: the filters weren't, so neither is the stop
+    assertEquals( "version_mismatch", a.end().get( "pushDown" ).get( "state" ).asText() );
+  }
 }

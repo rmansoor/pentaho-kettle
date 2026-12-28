@@ -492,10 +492,13 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
     String stoppedBy = null;
     String error = null;
     long deadline = millis.getAsLong() + limits.maxSeconds() * 1000;
+    // The query's LIMIT: the scan's own (no filter at all), or after a push-down that applied every filter (CWDI-511).
+    SourcePushDown.Outcome applied = reading.pushDown();
+    long stopAt = scan.limit > 0 ? scan.limit : applied == null ? 0 : applied.stopAfter();
     try ( ArrowScanWriter arrow = new ArrowScanWriter( scan.columns, out ) ) {
       arrow.start();
       while ( true ) {
-        if ( scan.limit > 0 && rows >= scan.limit ) {
+        if ( stopAt > 0 && rows >= stopAt ) {
           break; // the query needs no more; the finally block stops the pipeline
         }
         long left = deadline - millis.getAsLong();

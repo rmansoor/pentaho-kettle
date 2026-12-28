@@ -31,8 +31,17 @@ import org.pentaho.di.trans.steps.tableinput.TableInputMeta;
  */
 public final class SourcePushDown {
 
-  /** What was done, for the end line: a state Tray relays, and notes for the worker's log. */
-  public record Outcome( String state, List<String> notes ) {
+  /**
+   * What was done, for the end line: a state Tray relays, and notes for the worker's log.
+   *
+   * @param stopAfter rows after which the scan may stop at the service step (CWDI-511), or 0: set only when every
+   *                  filter of the scan was written into the source, so each row that reaches the service step already
+   *                  meets the whole WHERE clause and any of them will do for the query's LIMIT
+   */
+  public record Outcome( String state, List<String> notes, long stopAfter ) {
+    public Outcome( String state, List<String> notes ) {
+      this( state, notes, 0 );
+    }
   }
 
   private SourcePushDown() {
@@ -104,6 +113,16 @@ public final class SourcePushDown {
     notes.add( "step " + stepName + ": " + w.filtersPushed() + " filter(s)" + ( w.limitPushed() ? " and the limit" : "" )
       + " pushed" );
     left.forEach( l -> notes.add( "left out " + l ) );
-    return new Outcome( "applied", notes );
+    long stopAfter = 0;
+    JsonNode after = p.path( "stopAfter" );
+    if ( after.canConvertToLong() && after.longValue() > 0 && after.isIntegralNumber() ) {
+      if ( left.isEmpty() ) {
+        stopAfter = after.longValue();
+        notes.add( "stops after " + stopAfter + " rows at the service step" );
+      } else {
+        notes.add( "no stop after " + after.longValue() + " rows: a filter was left out" );
+      }
+    }
+    return new Outcome( "applied", notes, stopAfter );
   }
 }
