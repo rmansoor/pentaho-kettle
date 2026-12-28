@@ -107,7 +107,10 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
         meta = st.meta();
       } else {
         repository = r.repository ? KettleRunStarter.repository( config, r ) : null;
-        meta = KettleRunStarter.loadTrans( r, repository );
+        String revision = scan != null && repository != null ? KettleRunStarter.pinnedRevision( scan.version ) : null;
+        // CWDI-510: a scan of a repository pipeline runs the revision the service pins, not the current one
+        meta = revision != null ? KettleRunStarter.loadTransAt( r, repository, revision )
+          : KettleRunStarter.loadTrans( r, repository );
       }
       TrayRowsServlet.Reading reading = open( r, step, feed, scan, server, repository, meta );
       opened = true;
