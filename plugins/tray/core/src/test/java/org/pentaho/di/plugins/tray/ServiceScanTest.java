@@ -186,8 +186,10 @@ public class ServiceScanTest {
   private Answer call( String body, TrayRowsServlet.Opener opener ) throws Exception {
     String signature = TraySignature.sign( TraySignature.key( SECRET ), "POST", PATH, NOW,
       String.format( "nonce-%012d", ++nonce ), body.getBytes( StandardCharsets.UTF_8 ) );
+    // a worker set up for runs of the Pentaho Server reads only theirs, and the other way round
+    boolean serverRun = body.contains( "\"source\":{\"type\":\"server\"}" );
     TrayRowsServlet servlet = new TrayRowsServlet( opener, () -> true, signatures, () -> SECRET,
-      () -> NOW, System::currentTimeMillis );
+      () -> NOW, System::currentTimeMillis, () -> serverRun, () -> Integer.MAX_VALUE );
     HttpServletRequest request = mock( HttpServletRequest.class );
     HttpServletResponse response = mock( HttpServletResponse.class );
     byte[] bytes = body.getBytes( StandardCharsets.UTF_8 );
