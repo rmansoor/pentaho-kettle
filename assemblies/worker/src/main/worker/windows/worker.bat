@@ -1,16 +1,6 @@
 @echo off
-REM ******************************************************************************
-REM
-REM Pentaho
-REM
-REM Copyright (C) 2026 by Pentaho Canada Inc. : http://www.pentaho.com
-REM
-REM Use of this software is governed by the Business Source License included
-REM in the LICENSE.TXT file.
-REM
-REM Change Date: 2030-06-15
-REM ******************************************************************************
-REM
+REM SPDX-FileCopyrightText: 2026 CrossWalk Data
+REM SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 REM Starts a Helix worker: Carte with the Tray plugin, using worker.properties next to this script. Runs in the
 REM foreground; the helix-worker service (helix-worker.exe, WinSW) starts it again when it stops, also after
 REM running out of memory (-XX:+ExitOnOutOfMemoryError).

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 name: helix-vfs
 
 # Builds and tests the cloud storage connections plugin, plugins/helix-vfs (CWBA-395): vfsc:// for PDI over the shared

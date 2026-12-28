@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 CrossWalk Data
+     SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary -->
 <!-- The helix-worker Windows service, run by helix-worker.exe (WinSW). install-service.bat installs it. -->
 <service>
   <id>helix-worker</id>

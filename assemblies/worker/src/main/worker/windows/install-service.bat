@@ -1,16 +1,6 @@
 @echo off
-REM ******************************************************************************
-REM
-REM Pentaho
-REM
-REM Copyright (C) 2026 by Pentaho Canada Inc. : http://www.pentaho.com
-REM
-REM Use of this software is governed by the Business Source License included
-REM in the LICENSE.TXT file.
-REM
-REM Change Date: 2030-06-15
-REM ******************************************************************************
-REM
+REM SPDX-FileCopyrightText: 2026 CrossWalk Data
+REM SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 REM Installs the Helix worker in this folder as the Windows service helix-worker, run as its own virtual account
 REM NT SERVICE\helix-worker. Run it from an administrator command prompt:  install-service.bat [token-file]
 REM The registration token comes from the file given, from TRAY_TOKEN, or is asked for, and is kept in

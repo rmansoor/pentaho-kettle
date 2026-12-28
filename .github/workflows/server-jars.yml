@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 name: server-jars
 
 # Builds and tests the Kettle jars this branch patches for the Pentaho Server (CWBA-400): kettle-core (CWDI-361 staged

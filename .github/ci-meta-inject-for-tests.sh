@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 # Installs meta-inject-plugins-impl for the Tray plugin's tests (CWDI-330), which run real Metadata Injection steps.
 # No registry we use has it for 11.1, and its lineage analyzer needs pentaho-metaverse-api, which none has either. So it
 # is built from this branch's source in a copy, without the analyzer and the start-up hook that registers it (lineage

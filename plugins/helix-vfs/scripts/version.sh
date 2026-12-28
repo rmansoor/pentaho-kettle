@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 CrossWalk Data. All rights reserved. See LICENSE.txt.
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 # Semantic versioning for the helix-vfs plugin. VERSION (in plugins/helix-vfs) is the single source of truth; this
 # script copies it into every file that also carries the version, and checks that they agree.
 #
