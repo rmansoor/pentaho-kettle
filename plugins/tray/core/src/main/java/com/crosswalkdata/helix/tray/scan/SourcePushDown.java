@@ -100,9 +100,12 @@ public final class SourcePushDown {
     if ( hook != null ) {
       return applyHook( step, hook, p, meta );
     }
+    if ( MongoInputPushDown.isMongoInput( step ) ) {
+      return MongoInputPushDown.apply( step, p );
+    }
     if ( !( step.getStepMetaInterface() instanceof TableInputMeta ti ) ) {
       return new Outcome( "not_pushable", List.of( "step " + stepName + " takes no push-down on this worker (Table "
-        + "input and steps with a push-down hook do)" ) );
+        + "input, MongoDB input and steps with a push-down hook do)" ) );
     }
     if ( ti.getDatabaseMeta() == null || ti.getSQL() == null || ti.getSQL().isBlank() ) {
       return new Outcome( "not_pushable", List.of( "step " + stepName + " has no connection or SQL" ) );
@@ -126,7 +129,7 @@ public final class SourcePushDown {
   }
 
   /** The notes, the left-out parts and a stop at the service step when nothing was left out. */
-  private static Outcome applied( JsonNode p, List<String> notes, List<String> left ) {
+  static Outcome applied( JsonNode p, List<String> notes, List<String> left ) {
     left.forEach( l -> notes.add( "left out " + l ) );
     long stopAfter = 0;
     JsonNode after = p.path( "stopAfter" );
