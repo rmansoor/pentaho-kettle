@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import jakarta.servlet.http.HttpServletRequest;
@@ -129,6 +130,10 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
   private final transient Supplier<String> secret;
   private final transient LongSupplier clock;
   private final transient LongSupplier millis;
+  /** As for runs: a worker for runs of the Pentaho Server reads no file or repository pipeline, and the other way round. */
+  private final transient BooleanSupplier serverRunsOnly;
+  /** The worker's slots: reads going on at once never pass them, whatever Tray last saw in a heartbeat. */
+  private final transient IntSupplier slots;
 
   public TrayRowsServlet() {
     this.opener = () -> new KettleRowOpener( getTransformationMap().getSlaveServerConfig() );
@@ -140,10 +145,25 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
     this.secret = TrayCallGuard.RUNNING_SECRET;
     this.clock = TrayCallGuard.SYSTEM_CLOCK;
     this.millis = System::currentTimeMillis;
+    this.serverRunsOnly = () -> {
+      TrayRegistrationService running = TrayCarte.running();
+      return running != null && running.isServerRunsOnly();
+    };
+    this.slots = () -> {
+      TrayRegistrationService running = TrayCarte.running();
+      return running == null ? Integer.MAX_VALUE : running.config().getSlots();
+    };
   }
 
   TrayRowsServlet( Opener opener, BooleanSupplier allowHttp, TraySignature signatures, Supplier<String> secret,
                    LongSupplier clock, LongSupplier millis ) {
+    this( opener, allowHttp, signatures, secret, clock, millis, () -> false, () -> Integer.MAX_VALUE );
+  }
+
+  TrayRowsServlet( Opener opener, BooleanSupplier allowHttp, TraySignature signatures, Supplier<String> secret,
+                   LongSupplier clock, LongSupplier millis, BooleanSupplier serverRunsOnly, IntSupplier slots ) {
+    this.serverRunsOnly = serverRunsOnly;
+    this.slots = slots;
     this.opener = () -> opener;
     this.allowHttp = allowHttp;
     this.signatures = signatures;
@@ -209,14 +229,34 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
       badRequest( response, e.getMessage() );
       return;
     }
+    if ( run.isServerRun() && !serverRunsOnly.getAsBoolean() ) {
+      TrayCallGuard.reply( response, HttpServletResponse.SC_CONFLICT, TrayCallGuard.error( "server_runs_off",
+        "this worker isn't set up for runs of the Pentaho Server (server_runs_only)" ) );
+      return;
+    }
+    if ( !run.isServerRun() && serverRunsOnly.getAsBoolean() ) {
+      // Checked here, not only in Tray, as for runs: whoever can call this worker can't make it read a file.
+      TrayCallGuard.reply( response, HttpServletResponse.SC_CONFLICT, TrayCallGuard.error( "server_runs_only",
+        "this worker takes runs of the Pentaho Server only" ) );
+      return;
+    }
+    String memoryHigh = MemoryGuard.refusal(); // the heap only: a read takes no part in the runs' budget
+    if ( memoryHigh != null ) {
+      busy( response, "memory_high", memoryHigh, MemoryGuard.RETRY_AFTER_SECONDS );
+      return;
+    }
+    if ( !takeSlot() ) {
+      busy( response, "busy", "this worker reads rows in all of its " + slots.getAsInt() + " slots now", 5 );
+      return;
+    }
     if ( !RunGate.enter() ) {
+      ACTIVE.decrementAndGet();
       TrayCallGuard.reply( response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
         TrayCallGuard.error( "shutting_down", "this worker is shutting down and takes no new work" ) );
       return;
     }
     RowFeed feed = new RowFeed();
     Reading reading;
-    ACTIVE.incrementAndGet();
     try {
       try {
         reading = opener.get().open( run, step, feed, scan );
@@ -245,6 +285,28 @@ public class TrayRowsServlet extends BaseHttpServlet implements CartePluginInter
     } finally {
       ACTIVE.decrementAndGet();
     }
+  }
+
+  /** One more read, unless the reads going on already fill the worker's slots. */
+  private boolean takeSlot() {
+    int limit = Math.max( 1, slots.getAsInt() );
+    while ( true ) {
+      int now = ACTIVE.get();
+      if ( now >= limit ) {
+        return false;
+      }
+      if ( ACTIVE.compareAndSet( now, now + 1 ) ) {
+        return true;
+      }
+    }
+  }
+
+  private static void busy( HttpServletResponse response, String code, String message, int retryAfterSeconds )
+    throws IOException {
+    Map<String, Object> answer = TrayCallGuard.error( code, message );
+    answer.put( "retryAfterSeconds", retryAfterSeconds );
+    response.setHeader( "Retry-After", Integer.toString( retryAfterSeconds ) );
+    TrayCallGuard.reply( response, HttpServletResponse.SC_SERVICE_UNAVAILABLE, answer );
   }
 
   /** The same answer for every job without rows here, so a caller can't tell which jobs exist. */

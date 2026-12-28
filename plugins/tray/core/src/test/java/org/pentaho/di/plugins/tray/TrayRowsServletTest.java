@@ -71,6 +71,8 @@ public class TrayRowsServletTest {
   private int status;
   private String answer;
   private boolean failWrites;
+  private boolean serverRunsOnly;
+  private int slots = Integer.MAX_VALUE;
 
   /** What the fake transformation does once started: writes these rows, then ends with this error. */
   private List<String> rows = List.of( "[1,\"a\"]", "[2,\"b\"]" );
@@ -136,7 +138,7 @@ public class TrayRowsServletTest {
   /** The answer's lines: JSON for an error, or the stream's lines. */
   private List<JsonNode> call( String body, String signature ) throws Exception {
     TrayRowsServlet servlet = new TrayRowsServlet( fake, () -> allowHttp, signatures, () -> SECRET, () -> NOW,
-      millis::get );
+      millis::get, () -> serverRunsOnly, () -> slots );
     HttpServletRequest request = mock( HttpServletRequest.class );
     HttpServletResponse response = mock( HttpServletResponse.class );
     byte[] bytes = body.getBytes( StandardCharsets.UTF_8 );
@@ -430,5 +432,48 @@ public class TrayRowsServletTest {
     failWrites = true;
     call( kept( 60 ), sign( kept( 60 ) ) );
     assertNull( PreviewRows.find( JOB ) );
+  }
+
+  @Test
+  public void aWorkerForServerRunsReadsNoFileOrRepositoryPipeline() throws Exception {
+    serverRunsOnly = true;
+    JsonNode answer = signedCall( body( null ) ).get( 0 );
+    assertEquals( 409, status );
+    assertEquals( "server_runs_only", answer.path( "error" ).asText() );
+    assertNull( seen.get() ); // nothing was loaded
+  }
+
+  @Test
+  public void aWorkerNotSetUpForServerRunsReadsNoneOfTheirs() throws Exception {
+    String server = "{\"trayJobId\":\"0b6f4c1e-8f6a-4d55-9a54-0a3f1c2d3e4f\",\"kind\":\"trans\","
+      + "\"source\":{\"type\":\"server\"},\"runId\":\"8f6d2c1e-5b7a-4e3d-9c2f-1a0b3c4d5e6f\",\"attempt\":1,"
+      + "\"serverUrl\":\"https://s/pentaho\",\"step\":\"out\",\"maxRows\":100,\"maxBytes\":100000,\"maxSeconds\":60,"
+      + "\"format\":\"arrow\",\"scan\":{\"service\":\"sales.orders\",\"version\":\"1.4\","
+      + "\"columns\":[{\"name\":\"id\",\"type\":\"BIGINT\"}],\"pushDown\":null}}";
+    JsonNode answer = signedCall( server ).get( 0 );
+    assertEquals( answer.toString(), 409, status );
+    assertEquals( "server_runs_off", answer.path( "error" ).asText() );
+    assertNull( seen.get() );
+  }
+
+  @Test
+  public void readsNeverPassTheWorkersSlots() throws Exception {
+    slots = 1;
+    java.lang.reflect.Field f = TrayRowsServlet.class.getDeclaredField( "ACTIVE" );
+    f.setAccessible( true );
+    java.util.concurrent.atomic.AtomicInteger active = (java.util.concurrent.atomic.AtomicInteger) f.get( null );
+    active.incrementAndGet(); // one read going on
+    try {
+      JsonNode answer = signedCall( body( null ) ).get( 0 );
+      assertEquals( 503, status );
+      assertEquals( "busy", answer.path( "error" ).asText() );
+      assertTrue( answer.path( "retryAfterSeconds" ).asInt() > 0 );
+      assertNull( seen.get() );
+    } finally {
+      active.decrementAndGet();
+    }
+    signedCall( body( null ) ); // the slot is free again
+    assertEquals( 200, status );
+    assertEquals( 0, TrayRowsServlet.active() );
   }
 }
