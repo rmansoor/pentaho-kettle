@@ -437,6 +437,43 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
   private static TransMeta loadTrans( TrayRunRequest r, Repository repository, Map<String, String> parameters,
                                       Map<String, String> variables )
     throws TrayRunServlet.NotFoundException, KettleException {
+    return loadTrans( r, repository, parameters, variables, null );
+  }
+
+  /**
+   * The repository revision a data service pins (CWDI-510), or null when {@code version} isn't one: a file pipeline is
+   * pinned by {@code sha256:} and its bytes, and older bytes can't be loaded.
+   */
+  static String pinnedRevision( String version ) {
+    return version == null || version.isBlank() || version.startsWith( "sha256:" ) ? null : version;
+  }
+
+  /**
+   * A data service scan's transformation at the repository revision the service pins (CWDI-510), so the scan runs the
+   * pipeline the service was published from, with its push-down. A repository that keeps no versions loads its one
+   * copy; the scan then compares revisions and runs without push-down when they differ.
+   *
+   * <p>A revision the repository no longer has fails the scan, naming the revision: running the current pipeline in
+   * its place would answer from a pipeline nobody published. The data services server does the same for its own
+   * scans.
+   */
+  static TransMeta loadTransAt( TrayRunRequest r, Repository repository, String revision )
+    throws TrayRunServlet.NotFoundException, KettleException {
+    try {
+      return loadTrans( r, repository, r.parameters, r.variables, revision );
+    } catch ( RunCannotStart e ) {
+      throw e; // a connector or plugin this worker lacks: the same for every revision
+    } catch ( KettleException e ) {
+      // Tell a revision that's gone from a pipeline that doesn't load at all: the current one says which.
+      loadTrans( r, repository, r.parameters, r.variables, null );
+      throw new KettleException( "the service pins revision " + revision + " of " + r.path + ", which the "
+        + "repository no longer has; publish the service again" );
+    }
+  }
+
+  private static TransMeta loadTrans( TrayRunRequest r, Repository repository, Map<String, String> parameters,
+                                      Map<String, String> variables, String revision )
+    throws TrayRunServlet.NotFoundException, KettleException {
     TransMeta meta;
     if ( repository == null ) {
       String file = existing( r.path );
@@ -447,7 +484,7 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
       if ( id == null ) {
         throw new TrayRunServlet.NotFoundException( "no transformation " + r.path + " in the repository" );
       }
-      meta = MissingConnectors.load( () -> repository.loadTransformation( id, null ), RunCannotStart.Load.REMOTE,
+      meta = MissingConnectors.load( () -> repository.loadTransformation( id, revision ), RunCannotStart.Load.REMOTE,
         variables );
     }
     return withValues( meta, parameters, variables );

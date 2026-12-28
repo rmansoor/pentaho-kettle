@@ -403,4 +403,109 @@ public class ServiceScanTest {
     call( body( version, PUSH, null ).replace( "\"type\":\"BIGINT\"", "\"type\":\"LONG\"" ) );
     assertEquals( 400, status );
   }
+
+  // ------------------------------------------------------------------ CWDI-510: the pinned repository revision
+
+  /** The body for a scan of a repository pipeline, pinned to {@code revision}. */
+  private static String repositoryBody( String revision ) {
+    return body( revision, PUSH, null ).replace( "\"source\":{\"type\":\"file\",\"path\":"
+      + JSON.valueToTree( ktr.getAbsolutePath() ) + "}", "\"source\":{\"type\":\"repository\",\"path\":"
+      + "\"/public/hds/orders\",\"repository\":\"helix\"}" );
+  }
+
+  /**
+   * A repository with two revisions of the pipeline: 1.0, the one the service was published from, and 1.1, the current
+   * one, whose Table input reads only region 'us'. Revision 0.9 was removed from the history. With {@code versions}
+   * false the repository keeps no versions and loads 1.1 whatever is asked.
+   */
+  private static org.pentaho.di.www.SlaveServerConfig repository( boolean versions, List<String> asked )
+    throws Exception {
+    org.pentaho.di.repository.Repository repo = mock( org.pentaho.di.repository.Repository.class );
+    org.pentaho.di.repository.RepositoryDirectory root = new org.pentaho.di.repository.RepositoryDirectory();
+    org.pentaho.di.repository.RepositoryDirectory pub = new org.pentaho.di.repository.RepositoryDirectory( root, "public" );
+    root.addSubdirectory( pub );
+    org.pentaho.di.repository.RepositoryDirectory hds = new org.pentaho.di.repository.RepositoryDirectory( pub, "hds" );
+    pub.addSubdirectory( hds );
+    when( repo.loadRepositoryDirectoryTree() ).thenReturn( root );
+    when( repo.getBowl() ).thenReturn( org.pentaho.di.core.bowl.DefaultBowl.getInstance() );
+    org.pentaho.di.repository.ObjectId id = new org.pentaho.di.repository.StringObjectId( "orders-id" );
+    when( repo.getTransformationID( org.mockito.ArgumentMatchers.eq( "orders" ),
+      org.mockito.ArgumentMatchers.any() ) ).thenReturn( id );
+    when( repo.loadTransformation( org.mockito.ArgumentMatchers.eq( id ), org.mockito.ArgumentMatchers.any() ) )
+      .thenAnswer( inv -> {
+        String label = inv.getArgument( 1 );
+        asked.add( String.valueOf( label ) );
+        String revision = !versions || label == null ? "1.1" : label;
+        if ( "0.9".equals( revision ) ) {
+          throw new org.pentaho.di.core.exception.KettleException( "no version 0.9 of orders-id" );
+        }
+        TransMeta meta = new TransMeta( ktr.getAbsolutePath() );
+        if ( revision.equals( "1.1" ) ) {
+          ( (TableInputMeta) meta.findStep( "orders" ).getStepMetaInterface() ).setSQL(
+            "SELECT \"id\", \"region\", \"amount\", \"order_day\" FROM orders WHERE \"region\" = 'us' ORDER BY \"id\"" );
+        }
+        org.pentaho.di.repository.ObjectRevision r = mock( org.pentaho.di.repository.ObjectRevision.class );
+        when( r.getName() ).thenReturn( revision );
+        meta.setObjectRevision( r );
+        return meta;
+      } );
+    org.pentaho.di.www.SlaveServerConfig config = mock( org.pentaho.di.www.SlaveServerConfig.class );
+    when( config.getRepositoryId() ).thenReturn( "helix" );
+    when( config.getRepository() ).thenReturn( repo );
+    return config;
+  }
+
+  @Test
+  public void aScanOfARepositoryPipelineRunsThePinnedRevisionWithPushDown() throws Exception {
+    List<String> asked = new java.util.ArrayList<>();
+    Answer a = call( repositoryBody( "1.0" ), new KettleRowOpener( repository( true, asked ) ) );
+    assertEquals( String.valueOf( a.end() ), 200, status );
+    assertEquals( List.of( "1.0" ), asked );
+    // revision 1.0 reads every region; the current 1.1 would give no 'eu' row at all
+    assertEquals( 24, a.rows().size() );
+    for ( Object[] r : a.rows() ) {
+      assertEquals( "eu", r[ 1 ] );
+    }
+    assertEquals( "applied", a.end().get( "pushDown" ).get( "state" ).asText() );
+    assertTrue( a.end().get( "error" ).isNull() );
+  }
+
+  @Test
+  public void aScanPinnedToTheCurrentRevisionLoadsThatRevisionToo() throws Exception {
+    List<String> asked = new java.util.ArrayList<>();
+    Answer a = call( repositoryBody( "1.1" ), new KettleRowOpener( repository( true, asked ) ) );
+    assertEquals( String.valueOf( a.end() ), 200, status );
+    assertEquals( List.of( "1.1" ), asked );
+    assertEquals( 0, a.rows().size() ); // 1.1 reads only 'us'; the pushed filter asks for 'eu'
+    assertEquals( "applied", a.end().get( "pushDown" ).get( "state" ).asText() );
+  }
+
+  @Test
+  public void aRevisionTheRepositoryNoLongerHasFailsTheScanNamingIt() throws Exception {
+    List<String> asked = new java.util.ArrayList<>();
+    Answer a = call( repositoryBody( "0.9" ), new KettleRowOpener( repository( true, asked ) ) );
+    assertEquals( 500, status );
+    assertEquals( List.of( "0.9", "null" ), asked ); // the current one loads: so it's the revision that's gone
+    assertEquals( "start_failed", a.end().get( "error" ).asText() );
+    String m = a.end().get( "message" ).asText();
+    assertTrue( m, m.contains( "pins revision 0.9 of /public/hds/orders" ) && m.contains( "publish the service again" ) );
+    assertTrue( a.rows().isEmpty() );
+  }
+
+  @Test
+  public void aRepositoryWithoutVersionsRunsItsOneCopyWithoutPushDown() throws Exception {
+    List<String> asked = new java.util.ArrayList<>();
+    Answer a = call( repositoryBody( "1.0" ), new KettleRowOpener( repository( false, asked ) ) );
+    assertEquals( String.valueOf( a.end() ), 200, status );
+    assertEquals( "version_mismatch", a.end().get( "pushDown" ).get( "state" ).asText() );
+    assertEquals( 750, a.rows().size() ); // all of 1.1's 'us' rows: the engine applies the query
+    assertTrue( a.end().get( "error" ).isNull() );
+  }
+
+  @Test
+  public void aFilePipelineIsStillLoadedAsItIs() {
+    assertNull( KettleRunStarter.pinnedRevision( version ) );
+    assertNull( KettleRunStarter.pinnedRevision( null ) );
+    assertEquals( "1.0", KettleRunStarter.pinnedRevision( "1.0" ) );
+  }
 }
