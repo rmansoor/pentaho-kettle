@@ -10,11 +10,14 @@ package com.crosswalkdata.helix.tray.scan;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import org.pentaho.di.core.variables.VariableSpace;
 import org.pentaho.di.core.vfs.KettleVFS;
 import org.pentaho.di.repository.ObjectRevision;
 import org.pentaho.di.trans.TransMeta;
@@ -43,6 +46,9 @@ public final class SourcePushDown {
       this( state, notes, 0 );
     }
   }
+
+  /** The name of a step's push-down hook; see {@link #hook}. */
+  public static final String HOOK = "applyPushDown";
 
   private SourcePushDown() {
   }
@@ -90,9 +96,13 @@ public final class SourcePushDown {
     if ( step == null ) {
       return new Outcome( "not_pushable", List.of( "no source step " + stepName ) );
     }
+    Method hook = hook( step.getStepMetaInterface() );
+    if ( hook != null ) {
+      return applyHook( step, hook, p, meta );
+    }
     if ( !( step.getStepMetaInterface() instanceof TableInputMeta ti ) ) {
-      return new Outcome( "not_pushable", List.of( "step " + stepName + " isn't a Table input; only Table input "
-        + "takes push-down on this worker" ) );
+      return new Outcome( "not_pushable", List.of( "step " + stepName + " takes no push-down on this worker (Table "
+        + "input and steps with a push-down hook do)" ) );
     }
     if ( ti.getDatabaseMeta() == null || ti.getSQL() == null || ti.getSQL().isBlank() ) {
       return new Outcome( "not_pushable", List.of( "step " + stepName + " has no connection or SQL" ) );
@@ -112,6 +122,11 @@ public final class SourcePushDown {
     List<String> notes = new ArrayList<>();
     notes.add( "step " + stepName + ": " + w.filtersPushed() + " filter(s)" + ( w.limitPushed() ? " and the limit" : "" )
       + " pushed" );
+    return applied( p, notes, left );
+  }
+
+  /** The notes, the left-out parts and a stop at the service step when nothing was left out. */
+  private static Outcome applied( JsonNode p, List<String> notes, List<String> left ) {
     left.forEach( l -> notes.add( "left out " + l ) );
     long stopAfter = 0;
     JsonNode after = p.path( "stopAfter" );
@@ -124,5 +139,39 @@ public final class SourcePushDown {
       }
     }
     return new Outcome( "applied", notes, stopAfter );
+  }
+
+  /**
+   * A source step from a plugin this worker can't link (the Connector input of helix-connectors-kettle, CWDI-511)
+   * takes the push-down through a public {@code List<String> applyPushDown(String json, VariableSpace space)} on its
+   * meta: it narrows its own read for this run and returns each part it left out, without values. Any left-out part
+   * keeps the scan from stopping early; the engine applies the whole query either way.
+   */
+  static Method hook( Object stepMeta ) {
+    try {
+      Method m = stepMeta.getClass().getMethod( HOOK, String.class, VariableSpace.class );
+      return List.class.isAssignableFrom( m.getReturnType() ) ? m : null;
+    } catch ( NoSuchMethodException e ) {
+      return null;
+    }
+  }
+
+  private static Outcome applyHook( StepMeta step, Method hook, JsonNode p, TransMeta meta ) {
+    List<String> left = new ArrayList<>();
+    try {
+      Object out = hook.invoke( step.getStepMetaInterface(), p.toString(), meta );
+      if ( out instanceof List<?> l ) {
+        l.forEach( x -> left.add( String.valueOf( x ) ) );
+      }
+    } catch ( InvocationTargetException e ) {
+      Throwable c = e.getCause() == null ? e : e.getCause();
+      return new Outcome( "failed", List.of( "step " + step.getName() + " couldn't take the push-down: "
+        + c.getMessage() ) );
+    } catch ( ReflectiveOperationException | RuntimeException e ) {
+      return new Outcome( "failed", List.of( "step " + step.getName() + " couldn't take the push-down: " + e ) );
+    }
+    List<String> notes = new ArrayList<>();
+    notes.add( "step " + step.getName() + ": push-down handed to the step" );
+    return applied( p, notes, left );
   }
 }
