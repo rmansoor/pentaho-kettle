@@ -231,6 +231,10 @@ jobs:
           cp "plugins/pur/core/pom.xml" "server-jars/pdi-pur-plugin-core.pom"
           cp "core/target/kettle-core-11.1.0.0-SNAPSHOT.jar" "server-jars/kettle-core.jar"
           cp "core/pom.xml" "server-jars/kettle-core.pom"
+          # CWBA-1203: and its tests jar (core's test-jar goal; -DskipTests still compiles the tests). The platform's
+          # repository module tests with it, and patched-libraries publishes it under the same snapshot as the jar:
+          # without it, each new kettle-core snapshot left the registry with no tests jar to resolve.
+          cp "core/target/kettle-core-11.1.0.0-SNAPSHOT-tests.jar" "server-jars/kettle-core-tests.jar"
           cp "engine/target/kettle-engine-11.1.0.0-SNAPSHOT.jar" "server-jars/kettle-engine.jar"
           cp "engine/pom.xml" "server-jars/kettle-engine.pom"
           cp "ui/target/kettle-ui-swt-11.1.0.0-SNAPSHOT.jar" "server-jars/kettle-ui-swt.jar"
