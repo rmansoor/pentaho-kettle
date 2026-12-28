@@ -149,6 +149,18 @@ public class WorkerSecretTest {
   }
 
   @Test
+  public void aSavedFileReadableByOthersIsClosedWhenRead() throws Exception {
+    assertTrue( store.save( "w1", "a-secret-0123456789abcdef" ) );
+    Path file = store.getFile();
+    if ( !file.getFileSystem().supportedFileAttributeViews().contains( "posix" ) ) {
+      return;
+    }
+    Files.setPosixFilePermissions( file, PosixFilePermissions.fromString( "rw-r--r--" ) );
+    assertEquals( "a-secret-0123456789abcdef", store.read( "w1" ) );
+    assertEquals( "rw-------", PosixFilePermissions.toString( Files.getPosixFilePermissions( file ) ) );
+  }
+
+  @Test
   public void theSavedFileIsOwnerOnlyAndIgnoredForAnotherWorkerId() throws Exception {
     assertTrue( store.save( "w1", "a-secret-0123456789abcdef" ) );
     Path file = store.getFile();
