@@ -1,16 +1,6 @@
 #!/bin/sh
-# ******************************************************************************
-#
-# Pentaho
-#
-# Copyright (C) 2026 by Pentaho Canada Inc. : http://www.pentaho.com
-#
-# Use of this software is governed by the Business Source License included
-# in the LICENSE.TXT file.
-#
-# Change Date: 2030-06-15
-# ******************************************************************************
-#
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 # Starts a Helix worker: Carte with the Tray plugin, using worker.properties next to this script (or the file in
 # HELIX_WORKER_PROPERTIES). Runs in the foreground; the service (helix-worker.service) starts it again when it stops,
 # also after running out of memory (-XX:+ExitOnOutOfMemoryError).

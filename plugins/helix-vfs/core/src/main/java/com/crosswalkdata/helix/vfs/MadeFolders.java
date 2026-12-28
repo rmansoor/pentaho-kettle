@@ -1,4 +1,5 @@
-/* Copyright (c) 2026 CrossWalk Data. All rights reserved. See LICENSE.txt. */
+/* SPDX-FileCopyrightText: 2026 CrossWalk Data
+ * SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary */
 
 package com.crosswalkdata.helix.vfs;
 

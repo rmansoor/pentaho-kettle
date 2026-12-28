@@ -1,16 +1,6 @@
 #!/bin/sh
-# ******************************************************************************
-#
-# Pentaho
-#
-# Copyright (C) 2026 by Pentaho Canada Inc. : http://www.pentaho.com
-#
-# Use of this software is governed by the Business Source License included
-# in the LICENSE.TXT file.
-#
-# Change Date: 2030-06-15
-# ******************************************************************************
-#
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 # Installs the Helix worker in this folder as the systemd service helix-worker, run as its own user (no login shell).
 # Run as root:   sudo ./install-service.sh
 # The registration token is read from TRAY_TOKEN, from a file given with --token-file, or asked for, and kept in

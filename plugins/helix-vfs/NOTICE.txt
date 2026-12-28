@@ -3,11 +3,10 @@ Copyright (c) 2026 CrossWalk Data. All rights reserved.
 
 Source files
 ------------
-Every source file of this plugin was written by CrossWalk Data for it (CWBA-395, CWBA-741, CWBA-787 and later) and carries
-the CrossWalk Data header. No file was carried over from Pentaho or other sources: it was checked on 27 December 2026
-by comparing each Java file with the sources of the other plugins in this repository (the overlap found was the
-boilerplate of a lifecycle listener, a few lines). The Business Source License headers this plugin had at first, from
-the template of the repository it lives in, were replaced by the CrossWalk Data header.
+Every source file of this plugin was written by CrossWalk Data for it (CWBA-395, CWBA-741, CWBA-787 and later) and
+carries the CrossWalk Data header (SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary). No file was carried over
+from Pentaho or other sources: it was checked on 27 December 2026 by comparing each Java file with the sources of the
+other plugins in this repository (the overlap found was the boilerplate of a lifecycle listener, a few lines).
 
 Libraries in the plugin's zip (lib/)
 ------------------------------------

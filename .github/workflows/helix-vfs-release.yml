@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 name: helix-vfs-release
 
 # Cuts a release of the helix-vfs plugin (plugins/helix-vfs/RELEASING.md). Run it by hand from helix/11.1

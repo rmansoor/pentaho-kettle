@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 # Runs mvn, and survives a download that Maven Central or our registry refuses, drops or stalls. Every Maven step in CI
 # goes through here: .github/ci-mvn.sh <mvn arguments>
 #

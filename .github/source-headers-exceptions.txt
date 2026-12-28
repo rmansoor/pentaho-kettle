@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
+# Files that only Helix has, but whose history (git log --follow) starts as a copy of an upstream file, so they keep
+# the header they have. The source-headers check exempts them from "every file Helix added carries our header" only;
+# an upstream template header still fails. One path per line, then "#" and the upstream commit its history reaches.
+assemblies/static/src/main/resources-filtered/pdi-plugins.sh              # git log --follow reaches upstream commit 53835a008a
+plugins/helix-vfs/assemblies/pom.xml                                      # git log --follow reaches upstream commit 08dcf20a56
+plugins/helix-vfs/assemblies/src/main/assembly/descriptors/helix-vfs.xml  # git log --follow reaches upstream commit 391b4c8b9e
+plugins/helix-vfs/pom.xml                                                 # git log --follow reaches upstream commit fe28c38722
+plugins/tray/assemblies/plugin/pom.xml                                    # git log --follow reaches upstream commit cc9701f614
+plugins/tray/assemblies/plugin/src/assembly/assembly.xml                  # git log --follow reaches upstream commit 391b4c8b9e
+plugins/tray/assemblies/plugin/src/main/resources/version.xml             # git log --follow reaches upstream commit 526d5e43a4
+plugins/tray/assemblies/pom.xml                                           # git log --follow reaches upstream commit aefc5a5165
+plugins/tray/pom.xml                                                      # git log --follow reaches upstream commit aefc5a5165

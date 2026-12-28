@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 # Helix worker as a systemd service. install-service.sh writes it to /etc/systemd/system with @DIR@ filled in.
 [Unit]
 Description=Helix worker (Carte with the Tray plugin)
