@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      SCAN_COMMIT: 1030c5966c321414053517805fc5559eac94954b
-      SCAN_SHA256: e6abe0e711ee074075933779d2aff3f6f111c48126c033b2a5089f41d1f52702
+      SCAN_COMMIT: c6d218310d81d617f3e616c755b0a88b9f1c603a
+      SCAN_SHA256: 96cacbafb64c367a0d89a293ec152ed85dffdd513994b0540f772593c59ff7a2
     steps:
       - uses: actions/checkout@v4
         with:
