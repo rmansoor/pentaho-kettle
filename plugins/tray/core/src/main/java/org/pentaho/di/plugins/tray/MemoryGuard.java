@@ -133,6 +133,7 @@ final class MemoryGuard {
       long need = run.memoryLimitMb > 0 ? (long) run.memoryLimitMb << 20 : limitOr( defaultLimitBytes, share );
       long now = System.currentTimeMillis();
       List<Candidate> going = candidates( t, j );
+      java.util.Set<String> ended = ended( t, j );
       long unwound = unwinding( now )[ 0 ];
       synchronized ( MemoryGuard.class ) {
         long wait = limitless ? rampWait( now, rampMs, periodMs ) : 0;
@@ -141,7 +142,7 @@ final class MemoryGuard {
             + "each needs before taking the next; it takes this run in about " + ( ( wait + 999 ) / 1000 ) + " s",
             (int) Math.max( 1, ( wait + 999 ) / 1000 ) );
         }
-        String why = admit( run.trayJobId, need, going, unwound, budget, share, now );
+        String why = admit( run.trayJobId, need, going, ended, unwound, budget, share, now );
         if ( why != null ) {
           // CWDI-456: budget frees as soon as a run ends, so ask again soon (not the heap refusal's 15 s)
           java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
@@ -222,9 +223,20 @@ final class MemoryGuard {
   }
 
   /** As above, with what the runs the guard stopped still hold while they unwind counted as taken (CWDI-452). */
-  static synchronized String admit( String trayJobId, long needBytes, List<Candidate> going, long unwindingBytes,
-                                    long budgetBytes, long shareBytes, long nowMs ) {
-    java.util.Set<String> ids = new java.util.HashSet<>();
+  static String admit( String trayJobId, long needBytes, List<Candidate> going, long unwindingBytes,
+                       long budgetBytes, long shareBytes, long nowMs ) {
+    return admit( trayJobId, needBytes, going, java.util.Set.of(), unwindingBytes, budgetBytes, shareBytes, nowMs );
+  }
+
+  /**
+   * As above, where {@code ended} are the Tray jobs whose runs have finished in Carte (CWDI-529): their reservations go
+   * at once. A short run can start and end between two admissions, so it is never seen going; its reservation stayed
+   * for {@link #RESERVATION_MS}, and a 1-slot worker refused the next run for up to a minute.
+   */
+  static synchronized String admit( String trayJobId, long needBytes, List<Candidate> going,
+                                    java.util.Set<String> ended, long unwindingBytes, long budgetBytes,
+                                    long shareBytes, long nowMs ) {
+    java.util.Set<String> ids = new java.util.HashSet<>( ended );
     long used = unwindingBytes;
     for ( Candidate c : going ) {
       ids.add( c.trayJobId() );
@@ -622,6 +634,26 @@ final class MemoryGuard {
       if ( jobId != null && j.isActive() && !j.isStopped() && stoppedWhy( j ) == null ) {
         out.add( new Candidate( j, jobId, instant( j.getCurrentDate() ), MemoryEstimate.of( j ),
           limitOr( limitBytes( j.getVariable( LIMIT_VARIABLE ) ), defaultLimitBytes ) ) );
+      }
+    }
+    return out;
+  }
+
+  /** The Tray jobs whose runs are in Carte's maps and have finished (CWDI-529). */
+  static java.util.Set<String> ended( TransformationMap transformations, JobMap jobs ) {
+    java.util.Set<String> out = new java.util.HashSet<>();
+    for ( CarteObjectEntry e : transformations.getTransformationObjects() ) {
+      Trans t = transformations.getTransformation( e );
+      String jobId = t == null ? null : t.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE );
+      if ( jobId != null && t.isFinished() ) {
+        out.add( jobId );
+      }
+    }
+    for ( CarteObjectEntry e : jobs.getJobObjects() ) {
+      Job j = jobs.getJob( e );
+      String jobId = j == null ? null : j.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE );
+      if ( jobId != null && j.isFinished() ) {
+        out.add( jobId );
       }
     }
     return out;

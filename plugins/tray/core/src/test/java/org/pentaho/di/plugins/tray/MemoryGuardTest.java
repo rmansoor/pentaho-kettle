@@ -352,6 +352,42 @@ public class MemoryGuardTest {
     MemoryGuard.resetReservations();
   }
 
+  /** CWDI-529: a 1-slot worker takes the next run as soon as the last one has ended, not a minute later. */
+  @Test
+  public void aRunThatEndedBeforeItWasSeenGoingNoLongerCounts() {
+    MemoryGuard.resetReservations();
+    long budget = 841 * MB;
+    // 1 slot: the run without a limit needs the whole budget
+    assertNull( MemoryGuard.admit( "short-1", budget, List.of(), java.util.Set.of(), 0, budget, budget, 0 ) );
+    // it ran for 2 s and ended between two admissions: never seen going
+    assertNotNull( "still counted while it may not have started",
+      MemoryGuard.admit( "short-2", budget, List.of(), java.util.Set.of(), 0, budget, budget, 1_000 ) );
+    assertNull( "taken at once once short-1 has ended",
+      MemoryGuard.admit( "short-2", budget, List.of(), java.util.Set.of( "short-1" ), 0, budget, budget, 3_000 ) );
+    MemoryGuard.resetReservations();
+  }
+
+  @Test
+  public void finishedRunsInCarteAreTheEndedOnes() {
+    TransformationMap transformations = new TransformationMap();
+    JobMap jobs = new JobMap();
+    Trans done = mock( Trans.class );
+    when( done.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE ) ).thenReturn( "t-done" );
+    when( done.isFinished() ).thenReturn( true );
+    Trans going = mock( Trans.class );
+    when( going.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE ) ).thenReturn( "t-going" );
+    Trans notTray = mock( Trans.class );
+    when( notTray.isFinished() ).thenReturn( true );
+    Job jobDone = mock( Job.class );
+    when( jobDone.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE ) ).thenReturn( "j-done" );
+    when( jobDone.isFinished() ).thenReturn( true );
+    transformations.addTransformation( "a", "1", done, null );
+    transformations.addTransformation( "b", "2", going, null );
+    transformations.addTransformation( "c", "3", notTray, null );
+    jobs.addJob( "d", "4", jobDone, null );
+    assertEquals( java.util.Set.of( "t-done", "j-done" ), MemoryGuard.ended( transformations, jobs ) );
+  }
+
   @Test
   public void theSettingsAreReadSafely() {
     assertEquals( 1_000, MemoryGuard.period( null ) );
