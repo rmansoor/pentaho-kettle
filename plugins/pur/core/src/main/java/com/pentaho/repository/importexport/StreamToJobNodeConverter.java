@@ -19,7 +19,9 @@ import java.io.InputStream;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.apache.commons.io.input.BoundedInputStream;
 import org.apache.commons.lang3.StringUtils;
@@ -29,6 +31,7 @@ import org.pentaho.di.cluster.SlaveServer;
 import org.pentaho.di.core.database.DatabaseMeta;
 import org.pentaho.di.core.exception.KettleException;
 import org.pentaho.di.core.exception.KettleMissingPluginsException;
+import org.pentaho.di.core.plugins.JobEntryPluginType;
 import org.pentaho.di.core.xml.XMLHandler;
 import org.pentaho.di.i18n.BaseMessages;
 import org.pentaho.di.job.JobMeta;
@@ -155,6 +158,13 @@ public class StreamToJobNodeConverter implements Converter {
           KettleMissingPluginsException
             missingPluginsException =
             new KettleMissingPluginsException( getErrorMessage( jobMeta.getMissingEntries() ) );
+          // CWBA-1254: the ids too, not only the text, so the platform can say which job entries the file needs
+          Set<String> ids = new LinkedHashSet<>();
+          for ( MissingEntry missing : jobMeta.getMissingEntries() ) {
+            if ( missing.getMissingPluginId() != null && ids.add( missing.getMissingPluginId() ) ) {
+              missingPluginsException.addMissingPluginDetails( JobEntryPluginType.class, missing.getMissingPluginId() );
+            }
+          }
           throw new ConverterException( missingPluginsException );
         }
         JobDelegate delegate = new JobDelegate( repository, this.unifiedRepository );
