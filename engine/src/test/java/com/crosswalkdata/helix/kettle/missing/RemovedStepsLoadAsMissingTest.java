@@ -1,6 +1,7 @@
-/* Copyright (c) 2026 CrossWalk Data. All rights reserved. */
+/* SPDX-FileCopyrightText: 2026 CrossWalk Data
+ * SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary */
 
-package org.pentaho.di.trans.steps.missing;
+package com.crosswalkdata.helix.kettle.missing;
 
 import org.junit.BeforeClass;
 import org.junit.ClassRule;
@@ -11,6 +12,7 @@ import org.pentaho.di.job.entries.missing.MissingEntry;
 import org.pentaho.di.junit.rules.RestorePDIEngineEnvironment;
 import org.pentaho.di.trans.TransMeta;
 import org.pentaho.di.trans.step.StepMeta;
+import org.pentaho.di.trans.steps.missing.MissingTrans;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
