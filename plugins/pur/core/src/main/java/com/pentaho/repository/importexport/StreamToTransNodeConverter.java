@@ -20,7 +20,9 @@ import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.apache.commons.io.input.BoundedInputStream;
 import org.apache.commons.lang3.StringUtils;
@@ -31,6 +33,7 @@ import org.pentaho.di.cluster.SlaveServer;
 import org.pentaho.di.core.database.DatabaseMeta;
 import org.pentaho.di.core.exception.KettleException;
 import org.pentaho.di.core.exception.KettleMissingPluginsException;
+import org.pentaho.di.core.plugins.StepPluginType;
 import org.pentaho.di.core.extension.ExtensionPointHandler;
 import org.pentaho.di.core.extension.KettleExtensionPoint;
 import org.pentaho.di.core.logging.LogChannel;
@@ -145,6 +148,13 @@ public class StreamToTransNodeConverter implements Converter {
         KettleMissingPluginsException
           missingPluginsException =
           new KettleMissingPluginsException( getErrorMessage( transMeta.getMissingTrans() ) );
+        // CWBA-1254: the ids too, not only the text, so the platform can say which steps the file needs
+        Set<String> ids = new LinkedHashSet<>();
+        for ( MissingTrans missing : transMeta.getMissingTrans() ) {
+          if ( missing.getMissingPluginId() != null && ids.add( missing.getMissingPluginId() ) ) {
+            missingPluginsException.addMissingPluginDetails( StepPluginType.class, missing.getMissingPluginId() );
+          }
+        }
         throw new ConverterException( missingPluginsException );
       }
 

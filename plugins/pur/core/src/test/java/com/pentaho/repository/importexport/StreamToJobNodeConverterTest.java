@@ -20,6 +20,8 @@ import org.pentaho.di.base.AbstractMeta;
 import org.pentaho.di.core.bowl.DefaultBowl;
 import org.pentaho.di.core.database.DatabaseMeta;
 import org.pentaho.di.core.exception.KettleException;
+import org.pentaho.di.core.exception.KettleMissingPluginsException;
+import org.pentaho.di.core.plugins.JobEntryPluginType;
 import org.pentaho.di.job.JobMeta;
 import org.pentaho.di.junit.rules.RestorePDIEngineEnvironment;
 import org.pentaho.di.repository.Repository;
@@ -34,6 +36,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -71,6 +74,11 @@ public class StreamToJobNodeConverterTest {
       jobNodeConverter.convert( getClass().getResource( "MissingEntries.kjb" ).openStream(), "UTF-8", "application/vnd.pentaho.transformation" );
     } catch ( ConverterException e ) {
       assertTrue( e.getMessage().contains( "MissingPlugin" ) );
+      // CWBA-1254: the refusal names the plugin, not only in its text
+      KettleMissingPluginsException missing = (KettleMissingPluginsException) e.getCause();
+      assertEquals( 1, missing.getMissingPluginDetailsList().size() );
+      assertEquals( JobEntryPluginType.class, missing.getMissingPluginDetailsList().get( 0 ).pluginTypeClass );
+      assertEquals( "MissingPlugin", missing.getMissingPluginDetailsList().get( 0 ).pluginId );
       return;
     }
     fail();
