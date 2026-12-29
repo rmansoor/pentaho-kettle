@@ -47,7 +47,6 @@ import org.pentaho.di.repository.pur.TransDelegate;
 import org.pentaho.di.shared.SharedObjectUtil;
 import org.pentaho.di.trans.TransMeta;
 import org.pentaho.di.trans.steps.missing.MissingTrans;
-import org.pentaho.di.ui.trans.steps.missing.MissingTransDialog;
 import org.pentaho.platform.api.repository2.unified.Converter;
 import org.pentaho.platform.api.repository2.unified.ConverterException;
 import org.pentaho.platform.api.repository2.unified.IRepositoryFileData;
@@ -68,7 +67,8 @@ public class StreamToTransNodeConverter implements Converter {
   private static final Log logger = LogFactory.getLog( StreamToTransNodeConverter.class );
 
   /** The package name, used for internationalization of messages. */
-  private static Class<?> PKG = MissingTransDialog.class; // for i18n purposes, needed by Translator2!!
+  // CWBA-1205: the message is kettle-engine's (MissingTrans), so that the server needs no Spoon classes to save a file
+  private static Class<?> PKG = MissingTrans.class; // for i18n purposes, needed by Translator2!!
 
   public StreamToTransNodeConverter( IUnifiedRepository unifiedRepository ) {
     this.unifiedRepository = unifiedRepository;
