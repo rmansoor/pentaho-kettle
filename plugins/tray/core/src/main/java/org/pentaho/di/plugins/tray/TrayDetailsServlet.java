@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import com.crosswalkdata.helix.tray.HttpsRequests;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.pentaho.di.core.annotations.CarteServlet;
@@ -88,7 +89,7 @@ public class TrayDetailsServlet extends BaseHttpServlet implements CartePluginIn
     if ( raw == null ) {
       return;
     }
-    if ( !request.isSecure() && !allowHttp.getAsBoolean() ) {
+    if ( !HttpsRequests.isHttps( request, TrayCarte.advertisedUrl() ) && !allowHttp.getAsBoolean() ) {
       TrayCallGuard.reply( response, HttpServletResponse.SC_FORBIDDEN, TrayCallGuard.error( "http_refused",
         "this worker doesn't send run details over plain http; use https, or set log_allow_http ("
           + TrayConfig.ENV_LOG_ALLOW_HTTP + ") to Y" ) );
