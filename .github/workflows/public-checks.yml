@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# Checks every PR into the modular branches (CWDI-547): the tree holds nothing private (tools/check_public_tree.py),
+# and the licensing API's tests pass. The full Maven build joins once its dependencies resolve on public CI
+# (see the CWDI-547 report); until then it runs in pdi-build. No secrets are used.
+name: public-checks
+
+on:
+  pull_request:
+    branches: ['modular/**']
+  push:
+    branches: ['modular/**']
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nothing private in the tree
+        run: python3 tools/check_public_tree.py .
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: licensing-api tests
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cp /tmp/api /tmp/test
+          curl -fsSL -o /tmp/cp/junit.jar https://repo1.maven.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar
+          curl -fsSL -o /tmp/cp/hamcrest.jar https://repo1.maven.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar
+          javac --release 17 -d /tmp/api $(find licensing-api/src/main/java -name '*.java')
+          javac --release 17 -cp /tmp/api:/tmp/cp/junit.jar -d /tmp/test $(find licensing-api/src/test/java -name '*.java')
+          cp -R licensing-api/src/test/resources/. /tmp/test/
+          java -cp /tmp/api:/tmp/test:/tmp/cp/junit.jar:/tmp/cp/hamcrest.jar org.junit.runner.JUnitCore \
+            com.crosswalkdata.dataflow.licensing.LicenseChecksTest

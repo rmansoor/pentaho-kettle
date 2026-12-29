@@ -1,0 +1,45 @@
+<assembly xmlns="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.3"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.3 http://maven.apache.org/xsd/assembly-1.1.3.xsd">
+  <id>pentaho-streaming-kafka-plugin</id>
+  <formats>
+    <format>zip</format>
+  </formats>
+  <baseDirectory>pentaho-streaming-kafka-plugin</baseDirectory>
+  <files>
+    <file>
+      <source>${project.basedir}/src/main/resources/version.xml</source>
+      <outputDirectory>.</outputDirectory>
+      <filtered>true</filtered>
+    </file>
+  </files>
+  <dependencySets>
+    <dependencySet>
+      <outputDirectory>/lib</outputDirectory>
+      <scope>runtime</scope>
+      <useProjectArtifact>false</useProjectArtifact>
+      <includes>
+        <include>*</include>
+      </includes>
+      <excludes>
+        <exclude>pentaho:pentaho-big-data-kettle-plugins-kafka:jar</exclude>
+        <exclude>org.apache.kafka:kafka-clients:jar</exclude>
+        <exclude>org.slf4j:*</exclude>
+        <!-- guava and its helper jars come from PDI's lib/ (guava 33) -->
+        <exclude>com.google.guava:*</exclude>
+        <exclude>com.google.code.findbugs:jsr305</exclude>
+        <exclude>com.google.errorprone:*</exclude>
+        <exclude>com.google.j2objc:*</exclude>
+        <exclude>org.checkerframework:*</exclude>
+        <!-- jspecify (from guava 33) is in PDI lib/ too -->
+        <exclude>org.jspecify:*</exclude>
+      </excludes>
+    </dependencySet>
+    <dependencySet>
+      <useProjectArtifact>false</useProjectArtifact>
+      <includes>
+        <include>pentaho:pentaho-big-data-kettle-plugins-kafka:jar</include>
+      </includes>
+    </dependencySet>
+  </dependencySets>
+</assembly>

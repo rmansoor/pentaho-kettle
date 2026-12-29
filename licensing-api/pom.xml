@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-FileCopyrightText: 2026 CrossWalk Data -->
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
+         xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.crosswalkdata.dataflow</groupId>
+  <artifactId>licensing-api</artifactId>
+  <version>3.0.0-SNAPSHOT</version>
+  <packaging>jar</packaging>
+
+  <name>Dataflow licensing API</name>
+  <description>
+    The licence check that Kettle's start-up and Spoon call (CWDI-547). The public build carries only this API and
+    its open default, which lets everything start; a product build adds an implementation through
+    META-INF/services/com.crosswalkdata.dataflow.licensing.LicenseCheck. No dependencies.
+  </description>
+
+  <parent>
+    <groupId>org.pentaho.di</groupId>
+    <artifactId>pdi</artifactId>
+    <version>3.0.0-SNAPSHOT</version>
+  </parent>
+
+  <properties>
+    <maven-surefire-plugin.reuseForks>true</maven-surefire-plugin.reuseForks>
+  </properties>
+</project>

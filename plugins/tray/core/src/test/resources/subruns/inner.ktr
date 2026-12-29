@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- four rows, half a second each: long enough to look at while it runs -->
+<transformation><info><name>inner</name><trans_type>Normal</trans_type><size_rowset>10</size_rowset></info><notepads><notepad><note>Runs at six for ${CUSTOMER}</note><xloc>40</xloc><yloc>200</yloc><width>180</width><heigth>40</heigth></notepad></notepads>
+<order><hop><from>gen</from><to>slow</to><enabled>Y</enabled></hop></order>
+<step><name>gen</name><type>RowGenerator</type><distribute>Y</distribute><copies>1</copies><GUI><xloc>64</xloc><yloc>72</yloc><draw>Y</draw></GUI><fields><field><name>a</name><type>String</type><nullif>row-value-canary</nullif><length>-1</length><precision>-1</precision><set_empty_string>N</set_empty_string></field></fields><limit>4</limit><never_ending>N</never_ending></step>
+<step><name>slow</name><type>UserDefinedJavaClass</type><distribute>Y</distribute><copies>2</copies><GUI><xloc>176</xloc><yloc>72</yloc><draw>Y</draw></GUI><definitions><definition><class_type>TRANSFORM_CLASS</class_type><class_name>Processor</class_name><class_source><![CDATA[
+public boolean processRow(StepMetaInterface smi, StepDataInterface sdi) throws KettleException {
+  Object[] r = getRow();
+  if (r == null) {
+    setOutputDone();
+    return false;
+  }
+  try {
+    Thread.sleep(500);
+  } catch (InterruptedException e) {
+    return false;
+  }
+  putRow(data.outputRowMeta, createOutputRow(r, data.outputRowMeta.size()));
+  return true;
+}
+]]></class_source></definition></definitions><fields/><clear_result_fields>N</clear_result_fields><info_steps/><target_steps/><usage_parameters/></step>
+</transformation>
