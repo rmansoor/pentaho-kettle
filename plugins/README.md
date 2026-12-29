@@ -15,7 +15,6 @@ __List of the current core plugins:__
 * get-file-sftp
 * ftps
 * sftpput
-* hl7
 * json
 * mail
 * palo

@@ -56,7 +56,6 @@
         <module>yaml-input</module>
         <module>metastore-locator</module>
         <module>repository-locator</module>
-        <module>rss</module>
         <module>tray</module>
         <module>mondrianinput</module>
         <module>avro-format</module>
@@ -94,7 +93,6 @@
         <module>aggregate-rows</module>
         <module>google-analytics</module>
         <module>pentaho-googledrive-vfs</module>
-        <module>hl7</module>
         <module>drools</module>
         <module>dummy</module>
         <module>json</module>
