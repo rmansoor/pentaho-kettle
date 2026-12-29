@@ -166,6 +166,12 @@ public final class TrayCarte {
     }
   }
 
+  /** The address the running worker gives Tray, or null when the worker isn't registering (CWDI-530). */
+  static String advertisedUrl() {
+    TrayRegistrationService service = running();
+    return service == null ? null : service.config().getAdvertisedUrl();
+  }
+
   /**
    * The {@code <tray>} block of the config file Carte was started with. Carte started as {@code carte.sh host port}
    * has no file, and is configured by environment variables only.
