@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
+# Upstream files under a path no upstream branch has (moved to another module): they keep upstream's header and are
+# exempt from the source-headers checks. One path per line (a folder ends with "/"), then "#" and the upstream source.
+engine/src/main/java/org/pentaho/di/ui/spoon/session/  # CWBA-1205: moved from ui/src/main/java/org/pentaho/di/ui/spoon/session/ (upstream a0e1ed445b, 94d34e074e)
+engine/src/test/java/org/pentaho/di/ui/spoon/session/  # CWBA-1205: moved from ui/src/test/java/org/pentaho/di/ui/spoon/session/ (upstream a0e1ed445b, 94d34e074e)
