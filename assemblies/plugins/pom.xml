@@ -33,7 +33,6 @@
     <kettle-shapefilereader-plugin.version>${project.version}</kettle-shapefilereader-plugin.version>
     <kettle-drools8-plugin.version>${project.version}</kettle-drools8-plugin.version>
     <kettle-gpload-plugin.version>${project.version}</kettle-gpload-plugin.version>
-    <kettle-hl7-plugin.version>${project.version}</kettle-hl7-plugin.version>
     <mail-job-plugin.version>${project.version}</mail-job-plugin.version>
     <pdi-salesforce-plugin.version>11.1.0.0-SNAPSHOT</pdi-salesforce-plugin.version>
     <monet-db-bulk-loader-plugin.version>${project.version}</monet-db-bulk-loader-plugin.version>
@@ -45,7 +44,6 @@
     <oracle-bulk-loader-plugin.version>${project.version}</oracle-bulk-loader-plugin.version>
     <terafast-bulk-loader-plugin.version>${project.version}</terafast-bulk-loader-plugin.version>
     <postgresql-db-bulk-loader-plugin.version>${project.version}</postgresql-db-bulk-loader-plugin.version>
-    <rss-plugin.version>${project.version}</rss-plugin.version>
     <tray-plugin.version>${project.version}</tray-plugin.version>
     <!-- vfsc:// cloud storage connections (CWBA-395); a worker runs Helix pipelines with them through the run's grant (CWBA-741) -->
     <!-- its own semantic version (plugins/helix-vfs/VERSION; scripts/version.sh keeps this line in step) -->
@@ -195,18 +193,6 @@
     </dependency>
     <dependency>
       <groupId>org.pentaho.di.plugins</groupId>
-      <artifactId>kettle-hl7-plugin</artifactId>
-      <version>${kettle-hl7-plugin.version}</version>
-      <type>zip</type>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>org.pentaho.di.plugins</groupId>
       <artifactId>pdi-salesforce-plugin</artifactId>
       <version>${pdi-salesforce-plugin.version}</version>
       <type>zip</type>
@@ -305,18 +291,6 @@
       <groupId>org.pentaho.di.plugins</groupId>
       <artifactId>terafast-bulk-loader-plugins</artifactId>
       <version>${terafast-bulk-loader-plugin.version}</version>
-      <type>zip</type>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>org.pentaho.di.plugins</groupId>
-      <artifactId>rss-plugins</artifactId>
-      <version>${rss-plugin.version}</version>
       <type>zip</type>
       <exclusions>
         <exclusion>
