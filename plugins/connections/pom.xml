@@ -58,7 +58,7 @@
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-extensions</artifactId>
-        <version>${project.version}</version>
+        <version>${platform-extensions.version}</version>
         <scope>provided</scope>
         <exclusions>
           <exclusion>

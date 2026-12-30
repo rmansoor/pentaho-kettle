@@ -18,7 +18,6 @@
   <description></description>
 
   <properties>
-    <pentaho-reporting.version>2.0.0-SNAPSHOT</pentaho-reporting.version>
   </properties>
 
   <dependencies>

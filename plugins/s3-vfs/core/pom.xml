@@ -31,7 +31,6 @@
 
     <!-- pentaho dependencies -->
     <pdi.version>${project.version}</pdi.version>
-    <encryption-support.version>2.0.0-SNAPSHOT</encryption-support.version>
 
     <!-- License Configuration -->
     <license.licenseName>apache_v2</license.licenseName>

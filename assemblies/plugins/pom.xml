@@ -25,7 +25,6 @@
     <kettle-hl7-plugin.version>${project.version}</kettle-hl7-plugin.version>
     <mail-job-plugin.version>${project.version}</mail-job-plugin.version>
     <pdi-salesforce-plugin.version>2.0.0-SNAPSHOT</pdi-salesforce-plugin.version>
-    <monet-db-bulk-loader-plugin.version>${project.version}</monet-db-bulk-loader-plugin.version>
     <yaml-input-plugin.version>${project.version}</yaml-input-plugin.version>
     <pentaho-reporting-plugin.version>2.0.0-SNAPSHOT</pentaho-reporting-plugin.version>
     <ms-access-plugin.version>${project.version}</ms-access-plugin.version>
@@ -48,11 +47,10 @@
     <pdi-sap-plugin.version>2.0.0-SNAPSHOT</pdi-sap-plugin.version>
     <jms-streaming-plugin.version>${project.version}</jms-streaming-plugin.version>
     <pentaho-googledrive-vfs-plugin.version>${project.version}</pentaho-googledrive-vfs-plugin.version>
-    <!-- Cassandra, TPT, Vertica and MongoDB plugins built locally (qa/build_local_deps.sh) -->
-    <pentaho-cassandra-plugin.version>${local-jdk21.version}</pentaho-cassandra-plugin.version>
-    <pdi-teradata-tpt-plugin-package.version>${local-jdk21.version}</pdi-teradata-tpt-plugin-package.version>
-    <vertica-bulkloader-plugin.version>${local-jdk21.version}</vertica-bulkloader-plugin.version>
-    <pentaho-mongodb-plugin.version>${local-jdk21.version}</pentaho-mongodb-plugin.version>
+    <!-- Cassandra, TPT, Vertica and MongoDB plugins: not published by helix-10.1-deps yet (CWDI-601), kept at the old ask -->
+    <pentaho-cassandra-plugin.version>2.0.0-SNAPSHOT</pentaho-cassandra-plugin.version>
+    <vertica-bulkloader-plugin.version>2.0.0-SNAPSHOT</vertica-bulkloader-plugin.version>
+    <pentaho-mongodb-plugin.version>2.0.0-SNAPSHOT</pentaho-mongodb-plugin.version>
     <engine-configuration-plugin.version>${project.version}</engine-configuration-plugin.version>
     <metastore-locator-plugin.version>${project.version}</metastore-locator-plugin.version>
     <tray-plugin.version>${project.version}</tray-plugin.version>
@@ -67,8 +65,8 @@
     <pentaho-s3-vfs-plugin.version>${project.version}</pentaho-s3-vfs-plugin.version>
     <pdi-avro-format-plugin.version>${project.version}</pdi-avro-format-plugin.version>
     <mail-plugin.version>${project.version}</mail-plugin.version>
-    <!-- metaverse-plugin (lineage) built locally on commons-lang3 -->
-    <pentaho-metaverse.version>${local-jdk21.version}</pentaho-metaverse.version>
+    <!-- metaverse-plugin (lineage): not published by helix-10.1-deps yet (CWDI-601) -->
+    <pentaho-metaverse.version>2.0.0-SNAPSHOT</pentaho-metaverse.version>
     <pdi-xml-plugin.version>2.0.0-SNAPSHOT</pdi-xml-plugin.version>
     <pdi-json-plugin.version>2.0.0-SNAPSHOT</pdi-json-plugin.version>
     <pdi-rest-plugin.version>2.0.0-SNAPSHOT</pdi-rest-plugin.version>
@@ -196,18 +194,6 @@
       <groupId>org.pentaho.di.plugins</groupId>
       <artifactId>pdi-salesforce-plugin</artifactId>
       <version>${pdi-salesforce-plugin.version}</version>
-      <type>zip</type>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>org.pentaho.di.plugins</groupId>
-      <artifactId>monet-db-bulk-loader-plugins</artifactId>
-      <version>${monet-db-bulk-loader-plugin.version}</version>
       <type>zip</type>
       <exclusions>
         <exclusion>
@@ -472,18 +458,6 @@
       <groupId>org.pentaho</groupId>
       <artifactId>pentaho-cassandra-plugin-package</artifactId>
       <version>${pentaho-cassandra-plugin.version}</version>
-      <type>zip</type>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>org.pentaho.di.plugins</groupId>
-      <artifactId>pdi-teradata-tpt-plugin-package</artifactId>
-      <version>${pdi-teradata-tpt-plugin-package.version}</version>
       <type>zip</type>
       <exclusions>
         <exclusion>

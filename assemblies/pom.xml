@@ -20,7 +20,7 @@
     <assembly.dir>${project.build.directory}/assembly</assembly.dir>
     <!-- Plugin Manager (CWDI-360/361): org.pentaho.helix, rmansoor/helix-plugin-core's release 0.1.0 (tag v0.1.0).
          A release depends only on releases (SemVer): pdi-build builds it from that tag. -->
-    <helix-plugin-core.version>0.1.0</helix-plugin-core.version>
+    <helix-plugin-core.version>0.4.0</helix-plugin-core.version>
   </properties>
 
   <modules>
