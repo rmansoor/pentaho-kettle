@@ -25,7 +25,7 @@ import org.pentaho.di.core.lifecycle.LifeEventHandler;
 import org.pentaho.di.core.lifecycle.LifecycleException;
 import org.pentaho.di.core.lifecycle.LifecycleListener;
 import org.pentaho.di.trans.steps.metainject.analyzer.MetaInjectAnalyzer;
-import org.pentaho.platform.engine.core.system.PentahoSystem;
+import com.crosswalkdata.dataflow.platform.PlatformObjects;
 
 /**
  * Created by spravasahu on 08/02/22.
@@ -37,7 +37,7 @@ public class KettleMetaInjectPluginLifecycleListener implements LifecycleListene
   public void onStart( LifeEventHandler handler ) throws LifecycleException {
     MetaInjectAnalyzer getMetaInjectAnalyzer = new MetaInjectAnalyzer();
 
-    PentahoSystem.registerObject( getMetaInjectAnalyzer );
+    PlatformObjects.register( getMetaInjectAnalyzer );
   }
 
   @Override public void onExit( LifeEventHandler handler ) throws LifecycleException {
