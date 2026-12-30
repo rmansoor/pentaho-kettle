@@ -105,7 +105,7 @@
     <dependency>
       <groupId>pentaho</groupId>
       <artifactId>pentaho-vfs-browser</artifactId>
-      <version>${pdi.version}</version>
+      <version>${local-jdk21.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
