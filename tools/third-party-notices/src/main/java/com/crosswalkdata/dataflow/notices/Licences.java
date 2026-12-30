@@ -19,12 +19,12 @@ public final class Licences {
    * Confirmed by the reviewer for binary redistribution with their notices (2026-12-30): BSD, MIT, ISC, Zlib,
    * CC0/public domain, Bouncy Castle, Unicode/ICU, EDL-1.0, CDDL-1.0/1.1, GPL-2.0 with classpath exception, and
    * NCSA, Plexus (dom4j, BSD-style), Jaxen (BSD-style), Indiana Extreme Lab (BSD-style with attribution), CPL-1.0
-   * and IPL-1.0.
+   * and IPL-1.0; HPND (the CUP parser generator licence, javacup) on 2026-12-30 13:57.
    */
   static final Set<String> ALLOWED = Set.of(
     "Apache-2.0", "LGPL-2.1", "EPL-1.0", "EPL-2.0", "EDL-1.0", "MPL-1.1", "MPL-2.0", "JSON", "BSD", "MIT",
     "CDDL", "GPL-2.0-with-classpath-exception", "Public-Domain", "CC0-1.0", "Bouncy-Castle", "Unicode-ICU",
-    "ISC", "Zlib", "NCSA", "Plexus", "Jaxen", "Indiana-Extreme-Lab", "CPL-1.0", "IPL-1.0" );
+    "ISC", "Zlib", "NCSA", "Plexus", "Jaxen", "Indiana-Extreme-Lab", "CPL-1.0", "IPL-1.0", "HPND" );
 
   private Licences() {
   }
@@ -61,6 +61,9 @@ public final class Licences {
       return "GPL";
     }
     // named licences decided by the reviewer (2026-12-30)
+    if ( t.contains( "historical permission" ) || t.matches( ".*\\bhpnd\\b.*" ) ) {
+      return "HPND";
+    }
     if ( t.contains( "ncsa" ) || t.contains( "university of illinois" ) ) {
       return "NCSA";
     }

@@ -76,7 +76,8 @@ public class LicencesTest {
     assertEquals( "Jaxen", Licences.normalize( "http://jaxen.codehaus.org/license.html" ) );
     assertEquals( "Indiana-Extreme-Lab",
       Licences.normalize( "Indiana University Extreme! Lab Software License" ) );
-    for ( String id : List.of( "NCSA", "Plexus", "IPL-1.0", "CPL-1.0", "Jaxen", "Indiana-Extreme-Lab" ) ) {
+    assertEquals( "HPND", Licences.normalize( "HPND (CUP Parser Generator licence)" ) );
+    for ( String id : List.of( "NCSA", "Plexus", "IPL-1.0", "CPL-1.0", "Jaxen", "Indiana-Extreme-Lab", "HPND" ) ) {
       assertTrue( id, Licences.allowed( List.of( id ) ) );
     }
   }
