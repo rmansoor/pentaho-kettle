@@ -154,6 +154,22 @@ jobs:
         run: |
           .github/ci-mvn.sh -B -ntp -pl engine,plugins/pur/core install
 
+      # CWBA-1209: the server ships the published monet-db-bulk-loader-plugins zip, not one built here. Its step creates
+      # kettle-engine's AgileMartUtil, so that step must still load, be created and reach AgileMartUtil on this engine.
+      - name: The published MonetDB Bulk Loader plugin links to this kettle-engine
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          .github/ci-mvn.sh -B -ntp -q -N dependency:copy -Dtransitive=false -DoutputDirectory="$RUNNER_TEMP/monet" \
+            -Dartifact=org.pentaho.di.plugins:monet-db-bulk-loader-plugins:11.1.0.0-SNAPSHOT:zip
+          zip=$(ls "$RUNNER_TEMP"/monet/monet-db-bulk-loader-plugins-*.zip)
+          .github/ci-mvn.sh -B -ntp -pl engine surefire:test -Dtest=StockMonetDbPluginLinksTest \
+            -Dsurefire.failIfNoSpecifiedTests=false -Dhelix.monet.plugin.zip="$zip"
+          grep -q 'tests="1"' engine/target/surefire-reports/TEST-com.crosswalkdata.helix.kettle.agilemart.StockMonetDbPluginLinksTest.xml
+          ! grep -q 'skipped="[1-9]' engine/target/surefire-reports/TEST-com.crosswalkdata.helix.kettle.agilemart.StockMonetDbPluginLinksTest.xml \
+            || { echo "::error::StockMonetDbPluginLinksTest was skipped"; exit 1; }
+
       # CWBA-689: the server's PDI core plugins zip, built here so it carries this branch's Guava (pentaho-kettle#7) and
       # the server takes it as it is. Its own modules and tests, on the kettle-engine built above (the server's); the
       # rest of Kettle from the registry, as above.
