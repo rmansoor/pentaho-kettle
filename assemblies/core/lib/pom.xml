@@ -30,8 +30,6 @@
     <hsqldb.version>2.7.4</hsqldb.version>
         <jaybird.version>2.1.6</jaybird.version>
         <jt400.version>6.1</jt400.version>
-        <LucidDbClient-minimal.version>0.9.4</LucidDbClient-minimal.version>
-        <sapdbc.version>7.4.4</sapdbc.version>
         <sqlite-jdbc.version>3.53.4.0</sqlite-jdbc.version>
         <javax.servlet-api.version>4.0.1</javax.servlet-api.version>
         <webservices-api.version>2.3.1</webservices-api.version>
@@ -284,28 +282,6 @@
             <groupId>net.sf.jt400</groupId>
             <artifactId>jt400</artifactId>
             <version>${jt400.version}</version>
-            <exclusions>
-                <exclusion>
-                    <groupId>*</groupId>
-                    <artifactId>*</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
-        <dependency>
-            <groupId>luciddb</groupId>
-            <artifactId>LucidDbClient-minimal</artifactId>
-            <version>${LucidDbClient-minimal.version}</version>
-            <exclusions>
-                <exclusion>
-                    <groupId>*</groupId>
-                    <artifactId>*</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
-        <dependency>
-            <groupId>com.sap</groupId>
-            <artifactId>sapdbc</artifactId>
-            <version>${sapdbc.version}</version>
             <exclusions>
                 <exclusion>
                     <groupId>*</groupId>

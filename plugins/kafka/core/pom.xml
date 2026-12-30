@@ -104,7 +104,7 @@
     <dependency>
       <groupId>pentaho</groupId>
       <artifactId>pentaho-metaverse-core</artifactId>
-      <version>${pentaho-metaverse.version}</version>
+      <version>${metaverse-core.version}</version>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -170,7 +170,7 @@
         <dependency>
           <groupId>pentaho</groupId>
           <artifactId>pentaho-metaverse-core</artifactId>
-          <version>${pentaho-metaverse.version}</version>
+          <version>${metaverse-core.version}</version>
           <classifier>tests</classifier>
           <scope>test</scope>
         </dependency>

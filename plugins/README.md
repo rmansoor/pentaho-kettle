@@ -18,7 +18,6 @@ __List of the current core plugins:__
 * json
 * mail
 * s3csvinput
-* sap
 * shapefilereader
 * version-checker
 * xml

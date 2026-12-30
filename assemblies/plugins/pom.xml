@@ -44,7 +44,6 @@
     <random-cc-number-generator-plugin.version>${project.version}</random-cc-number-generator-plugin.version>
     <credit-card-validator-plugin.version>${project.version}</credit-card-validator-plugin.version>
     <mondrianinput-plugin.version>${project.version}</mondrianinput-plugin.version>
-    <pdi-sap-plugin.version>2.0.0-SNAPSHOT</pdi-sap-plugin.version>
     <jms-streaming-plugin.version>${project.version}</jms-streaming-plugin.version>
     <pentaho-googledrive-vfs-plugin.version>${project.version}</pentaho-googledrive-vfs-plugin.version>
     <!-- Cassandra, TPT, Vertica and MongoDB plugins: not published by helix-10.1-deps yet (CWDI-601), kept at the old ask -->
@@ -443,18 +442,6 @@
       </exclusions>
     </dependency>
     <dependency>
-      <groupId>org.pentaho.di.plugins</groupId>
-      <artifactId>kettle-sap-plugin</artifactId>
-      <version>${pdi-sap-plugin.version}</version>
-      <type>zip</type>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
       <groupId>org.pentaho</groupId>
       <artifactId>pentaho-cassandra-plugin-package</artifactId>
       <version>${pentaho-cassandra-plugin.version}</version>
@@ -685,7 +672,7 @@
     <dependency>
       <groupId>pentaho</groupId>
       <artifactId>metaverse-plugin</artifactId>
-      <version>${pentaho-metaverse.version}</version>
+      <version>${metaverse-core.version}</version>
       <type>zip</type>
       <exclusions>
         <exclusion>
