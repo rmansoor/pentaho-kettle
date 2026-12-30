@@ -259,17 +259,6 @@
         </exclusion>
       </exclusions>
     </dependency>
-    <dependency>
-      <groupId>pentaho</groupId>
-      <artifactId>pentaho-platform-core</artifactId>
-      <version>${platform-spring7.version}</version>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
 
     <!-- Kettle plugin APIs -->
     <dependency>
@@ -677,8 +666,8 @@
     </dependency>
     <!--OSGi Dependencies-->
     <!--Because of:-->
-    <!--pentaho-platform-core (PentahoSystem) and pdi-osgi-bridge-core (KarafLifecycleListener and OSGIPluginRegistryExtension)-->
-    <!--Still needed for a no-osgi build because of PentahoSystem dependency -->
+    <!--pdi-osgi-bridge-core (KarafLifecycleListener and OSGIPluginRegistryExtension)-->
+    <!--pentaho-platform-core (PentahoSystem) is not in the public build (CWDI-602); the osgi profile needs it from the private build -->
     <dependency>
       <groupId>org.osgi</groupId>
       <artifactId>org.osgi.core</artifactId>

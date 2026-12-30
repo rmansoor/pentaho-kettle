@@ -65,12 +65,6 @@
           </exclusion>
         </exclusions>
       </dependency>
-      <dependency>
-        <groupId>pentaho</groupId>
-        <artifactId>pentaho-platform-core</artifactId>
-        <version>${platform-spring7.version}</version>
-        <scope>provided</scope>
-      </dependency>
       <!-- SWT is required to compile for it to work with architecture -->
       <dependency>
         <groupId>org.eclipse.swt</groupId>
