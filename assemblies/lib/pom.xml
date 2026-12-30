@@ -25,7 +25,6 @@
     <pdi-spark-driver.version>${project.version}</pdi-spark-driver.version>
     <pentaho-metaverse.version>2.0.0-SNAPSHOT</pentaho-metaverse.version>
     <platform.version>${platform-spring7.version}</platform.version>
-    <pdi-osgi-bridge.version>2.0.0-SNAPSHOT</pdi-osgi-bridge.version>
     <pentaho-hadoop-shims.version>2.0.0-SNAPSHOT</pentaho-hadoop-shims.version>
 
     <!-- third party -->
@@ -663,10 +662,7 @@
         </exclusion>
       </exclusions>
     </dependency>
-    <!--OSGi Dependencies-->
-    <!--Because of:-->
-    <!--pdi-osgi-bridge-core (KarafLifecycleListener and OSGIPluginRegistryExtension)-->
-    <!--pentaho-platform-core (PentahoSystem) is not in the public build (CWDI-602); the osgi profile needs it from the private build -->
+    <!--OSGi core API, kept on the class path for plugins that still reference it (the OSGi bridge and its profile are gone, CWDI-604)-->
     <dependency>
       <groupId>org.osgi</groupId>
       <artifactId>org.osgi.core</artifactId>
@@ -714,129 +710,6 @@
       </build>
     </profile>
 
-    <profile>
-      <id>osgi</id>
-      <activation>
-        <property>
-          <name>osgi</name>
-        </property>
-      </activation>
-      <dependencies>
-        <dependency>
-          <groupId>pentaho</groupId>
-          <artifactId>pdi-osgi-bridge-core</artifactId>
-          <version>${pdi-osgi-bridge.version}</version>
-        </dependency>
-
-        <dependency>
-          <groupId>org.pentaho</groupId>
-          <artifactId>pentaho-hadoop-shims-common-mapreduce</artifactId>
-          <version>${pentaho-hadoop-shims.version}</version>
-          <exclusions>
-            <exclusion>
-              <groupId>*</groupId>
-              <artifactId>*</artifactId>
-            </exclusion>
-          </exclusions>
-        </dependency>
-        <dependency>
-          <groupId>org.pentaho</groupId>
-          <artifactId>shim-api-core</artifactId>
-          <version>${pentaho-hadoop-shims.version}</version>
-          <exclusions>
-            <exclusion>
-              <groupId>*</groupId>
-              <artifactId>*</artifactId>
-            </exclusion>
-          </exclusions>
-        </dependency>
-
-        <!-- Karaf Dependencies -->
-        <dependency>
-          <groupId>org.apache.karaf</groupId>
-          <artifactId>org.apache.karaf.main</artifactId>
-          <exclusions>
-            <exclusion>
-              <groupId>*</groupId>
-              <artifactId>*</artifactId>
-            </exclusion>
-          </exclusions>
-        </dependency>
-        <dependency>
-          <groupId>org.apache.karaf</groupId>
-          <artifactId>org.apache.karaf.util</artifactId>
-          <exclusions>
-            <exclusion>
-              <groupId>*</groupId>
-              <artifactId>*</artifactId>
-            </exclusion>
-          </exclusions>
-        </dependency>
-        <dependency>
-          <groupId>org.apache.karaf.jaas</groupId>
-          <artifactId>org.apache.karaf.jaas.boot</artifactId>
-          <exclusions>
-            <exclusion>
-              <groupId>*</groupId>
-              <artifactId>*</artifactId>
-            </exclusion>
-          </exclusions>
-        </dependency>
-        <dependency>
-          <groupId>org.apache.karaf.diagnostic</groupId>
-          <artifactId>org.apache.karaf.diagnostic.boot</artifactId>
-          <exclusions>
-            <exclusion>
-              <groupId>*</groupId>
-              <artifactId>*</artifactId>
-            </exclusion>
-          </exclusions>
-        </dependency>
-        <dependency>
-          <groupId>org.apache.karaf.specs</groupId>
-          <artifactId>org.apache.karaf.specs.activator</artifactId>
-          <exclusions>
-            <exclusion>
-              <groupId>*</groupId>
-              <artifactId>*</artifactId>
-            </exclusion>
-          </exclusions>
-        </dependency>
-        <dependency>
-          <groupId>org.apache.karaf.specs</groupId>
-          <artifactId>org.apache.karaf.specs.locator</artifactId>
-          <version>${karaf.version}</version>
-          <exclusions>
-            <exclusion>
-              <groupId>*</groupId>
-              <artifactId>*</artifactId>
-            </exclusion>
-          </exclusions>
-        </dependency>
-      </dependencies>
-      <build>
-        <plugins>
-          <plugin>
-            <artifactId>maven-assembly-plugin</artifactId>
-            <executions>
-              <execution>
-                <id>assembly_package</id>
-                <phase>package</phase>
-                <goals>
-                  <goal>single</goal>
-                </goals>
-                <configuration>
-                  <descriptors>
-                    <desciptor>${basedir}/src/assemblies/assembly-osgi.xml</desciptor>
-                  </descriptors>
-                  <appendAssemblyId>true</appendAssemblyId>
-                </configuration>
-              </execution>
-            </executions>
-          </plugin>
-        </plugins>
-      </build>
-    </profile>
 
   </profiles>
 
