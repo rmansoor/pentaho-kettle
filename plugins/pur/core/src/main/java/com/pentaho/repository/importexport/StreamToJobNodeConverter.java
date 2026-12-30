@@ -41,7 +41,6 @@ import org.pentaho.di.repository.RepositoryElementInterface;
 import org.pentaho.di.repository.StringObjectId;
 import org.pentaho.di.repository.pur.JobDelegate;
 import org.pentaho.di.shared.SharedObjectUtil;
-import org.pentaho.di.ui.job.entries.missing.MissingEntryDialog;
 import org.pentaho.platform.api.repository2.unified.Converter;
 import org.pentaho.platform.api.repository2.unified.IRepositoryFileData;
 import org.pentaho.platform.api.repository2.unified.IUnifiedRepository;
@@ -62,7 +61,8 @@ public class StreamToJobNodeConverter implements Converter {
   private static final Log logger = LogFactory.getLog( StreamToJobNodeConverter.class );
 
   /** The package name, used for internationalization of messages. */
-  private static Class<?> PKG = MissingEntryDialog.class; // for i18n purposes, needed by Translator2!!
+  // CWBA-1205: the message is kettle-engine's (MissingEntry), so that the server needs no Spoon classes to save a file
+  private static Class<?> PKG = MissingEntry.class; // for i18n purposes, needed by Translator2!!
 
   /**
    * 
