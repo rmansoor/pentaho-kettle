@@ -66,7 +66,7 @@
     <pdi-avro-format-plugin.version>${project.version}</pdi-avro-format-plugin.version>
     <mail-plugin.version>${project.version}</mail-plugin.version>
     <!-- metaverse-plugin (lineage): not published by helix-10.1-deps yet (CWDI-601) -->
-    <pentaho-metaverse.version>2.0.0-SNAPSHOT</pentaho-metaverse.version>
+    <pentaho-metaverse.version>${metaverse-api.version}</pentaho-metaverse.version>
     <pdi-xml-plugin.version>2.0.0-SNAPSHOT</pdi-xml-plugin.version>
     <pdi-json-plugin.version>2.0.0-SNAPSHOT</pdi-json-plugin.version>
     <pdi-rest-plugin.version>2.0.0-SNAPSHOT</pdi-rest-plugin.version>

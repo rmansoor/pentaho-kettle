@@ -23,7 +23,7 @@
     <big-data-plugin.version>2.0.0-SNAPSHOT</big-data-plugin.version>
 
     <pdi-spark-driver.version>${project.version}</pdi-spark-driver.version>
-    <pentaho-metaverse.version>2.0.0-SNAPSHOT</pentaho-metaverse.version>
+    <pentaho-metaverse.version>${metaverse-api.version}</pentaho-metaverse.version>
     <platform.version>${platform-spring7.version}</platform.version>
     <pdi-osgi-bridge.version>2.0.0-SNAPSHOT</pdi-osgi-bridge.version>
     <pentaho-hadoop-shims.version>2.0.0-SNAPSHOT</pentaho-hadoop-shims.version>

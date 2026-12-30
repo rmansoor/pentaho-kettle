@@ -16,7 +16,7 @@
 
   <properties>
     <pdi.version>3.0.0-SNAPSHOT</pdi.version>
-    <pentaho-metaverse.version>2.0.0-SNAPSHOT</pentaho-metaverse.version>
+    <pentaho-metaverse.version>${metaverse-api.version}</pentaho-metaverse.version>
     <platform.version>${platform-spring7.version}</platform.version>
     <encoder.version>1.2</encoder.version>
     <javax.servlet-api.version>3.0.1</javax.servlet-api.version>
