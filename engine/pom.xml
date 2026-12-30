@@ -36,7 +36,6 @@
 
     <!-- Pentaho dependencies -->
     <pentaho-reporting.version>11.1.0.0-SNAPSHOT</pentaho-reporting.version>
-    <pentaho-registry.version>11.1.0.0-SNAPSHOT</pentaho-registry.version>
     <pentaho-connections.version>11.1.0.0-SNAPSHOT</pentaho-connections.version>
     <mondrian.version>11.1.0.0-SNAPSHOT</mondrian.version>
 
@@ -97,11 +96,6 @@
     </dependency>
 
     <!-- Pentaho dependencies -->
-    <dependency>
-      <groupId>org.pentaho</groupId>
-      <artifactId>pentaho-registry</artifactId>
-      <version>${pentaho-registry.version}</version>
-    </dependency>
     <dependency>
       <groupId>pentaho</groupId>
       <artifactId>metastore</artifactId>

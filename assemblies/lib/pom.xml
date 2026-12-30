@@ -34,7 +34,6 @@
     <pentaho-json.version>11.1.0.0-SNAPSHOT</pentaho-json.version>
     <pdi-spark-driver.version>${project.version}</pdi-spark-driver.version>
     <commons-database.version>11.1.0.0-SNAPSHOT</commons-database.version>
-    <pentaho-registry.version>11.1.0.0-SNAPSHOT</pentaho-registry.version>
     <pentaho-metaverse.version>11.1.0.0-SNAPSHOT</pentaho-metaverse.version>
     <platform.version>11.1.0.0-SNAPSHOT</platform.version>
     <pentaho-reporting.version>11.1.0.0-SNAPSHOT</pentaho-reporting.version>
@@ -226,17 +225,6 @@
       <groupId>org.pentaho</groupId>
       <artifactId>commons-database-model</artifactId>
       <version>${commons-database.version}</version>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>org.pentaho</groupId>
-      <artifactId>pentaho-registry</artifactId>
-      <version>${pentaho-registry.version}</version>
       <exclusions>
         <exclusion>
           <groupId>*</groupId>
