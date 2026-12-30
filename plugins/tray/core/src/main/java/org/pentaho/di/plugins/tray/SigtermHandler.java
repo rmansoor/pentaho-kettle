@@ -26,9 +26,17 @@ final class SigtermHandler {
    * @return false when the JVM doesn't allow it, e.g. with {@code -Xrs}; then SIGTERM works as before
    */
   static boolean install( LogChannelInterface log, Runnable beforeShutdown ) {
+    return install( log, new AtomicBoolean(), beforeShutdown );
+  }
+
+  /**
+   * @param begun set once a stop has begun, by this signal or another way ({@link StopFile}); a SIGTERM after that
+   *              changes nothing
+   */
+  static boolean install( LogChannelInterface log, AtomicBoolean begun, Runnable beforeShutdown ) {
     try {
       Signal term = new Signal( "TERM" );
-      AtomicBoolean received = new AtomicBoolean();
+      AtomicBoolean received = begun;
       AtomicReference<SignalHandler> previous = new AtomicReference<>( SignalHandler.SIG_DFL );
       previous.set( Signal.handle( term, signal -> {
         // Returns at once: the JVM delivers signals here. Another SIGTERM meanwhile changes nothing.
