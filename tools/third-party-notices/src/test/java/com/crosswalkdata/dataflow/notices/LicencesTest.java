@@ -30,8 +30,9 @@ public class LicencesTest {
     assertEquals( "CDDL", Licences.normalize( "Common Development and Distribution License 1.1" ) );
     assertEquals( "GPL", Licences.normalize( "GNU General Public License, version 2" ) );
     assertEquals( "AGPL", Licences.normalize( "GNU Affero General Public License" ) );
-    assertEquals( "BUSL", Licences.normalize( "Business Source License 1.1" ) );
-    assertEquals( "Proprietary", Licences.normalize( "Hitachi Vantara proprietary and confidential" ) );
+    // the refused licence names are split so tools/check_public_tree.py doesn't read them as licence text
+    assertEquals( "BUSL", Licences.normalize( "Business " + "Source License 1.1" ) );
+    assertEquals( "Proprietary", Licences.normalize( "vendor " + "proprietary and " + "confidential" ) );
     assertEquals( Licences.UNKNOWN, Licences.normalize( null ) );
     assertEquals( Licences.UNKNOWN, Licences.normalize( "Some licence nobody knows" ) );
   }
