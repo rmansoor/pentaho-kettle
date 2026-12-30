@@ -38,6 +38,8 @@ public final class TrayCarte {
   private static Factory madeBy;
   private static TrayConfig madeWith;
   private static SlaveServer madeFor;
+  /** Set once this Carte has begun to stop, by SIGTERM or the stop file (CWDI-391): only one stop ever runs. */
+  private static final java.util.concurrent.atomic.AtomicBoolean STOPPING = new java.util.concurrent.atomic.AtomicBoolean();
 
   private TrayCarte() {
   }
@@ -84,6 +86,12 @@ public final class TrayCarte {
     if ( trayConfig.getShutdownWaitSeconds() > 0 ) {
       finishRunsBeforeStopping( log, trayConfig.getShutdownWaitSeconds() );
     }
+    String stopFile = env.get( StopFile.SETTING );
+    if ( stopFile != null && !stopFile.isBlank() ) {
+      int seconds = trayConfig.getShutdownWaitSeconds();
+      StopFile.watch( log, java.nio.file.Paths.get( stopFile.trim() ), STOPPING, seconds > 0 ? () -> finishRuns( log, seconds )
+        : () -> { }, exit );
+    }
     try {
       service.start();
     } catch ( KettleException e ) {
@@ -98,18 +106,20 @@ public final class TrayCarte {
 
   /** Only reached in a standalone Carte: nothing else calls the CarteStartup extension point. */
   private static void finishRunsBeforeStopping( LogChannelInterface log, int seconds ) {
-    boolean installed = SigtermHandler.install( log, () -> {
-      TrayRegistrationService service = running();
-      if ( service != null ) {
-        new GracefulStop( service, log, seconds * 1000L, GracefulStop.REPORT_MS ).run();
-      }
-    } );
+    boolean installed = SigtermHandler.install( log, STOPPING, () -> finishRuns( log, seconds ) );
     if ( installed ) {
       log.logBasic( "When told to stop (SIGTERM), this Carte first finishes its running work, for up to " + seconds
         + " s" );
     } else {
       log.logError( "shutdown_wait_seconds is set, but this Java doesn't let Carte handle SIGTERM (is it started with "
         + "-Xrs?). Carte stops at once when told to, and Tray counts its running jobs as lost" );
+    }
+  }
+
+  private static void finishRuns( LogChannelInterface log, int seconds ) {
+    TrayRegistrationService service = running();
+    if ( service != null ) {
+      new GracefulStop( service, log, seconds * 1000L, GracefulStop.REPORT_MS ).run();
     }
   }
 

@@ -36,10 +36,15 @@ public class SigtermCarteTest {
   private Process carte;
   private File log;
   private Path rows;
+  /** CWDI-391: set to start Carte with {@link StopFile#SETTING}; the tests with it also run where there's no SIGTERM. */
+  private Path stopFile;
+
+  private static boolean windows() {
+    return System.getProperty( "os.name" ).toLowerCase().contains( "win" );
+  }
 
   @Before
   public void setUp() throws Exception {
-    assumeTrue( "SIGTERM", !System.getProperty( "os.name" ).toLowerCase().contains( "win" ) );
     tray = new StubTray();
     tray.onRegister = r -> new StubTray.Reply( 200,
       "{\"workerId\":\"w1\",\"workerState\":\"ONLINE\",\"leaseSeconds\":60,\"heartbeatSeconds\":1}" );
@@ -64,6 +69,9 @@ public class SigtermCarteTest {
 
 
   private void start( String waitSeconds, String kind, String file, String... jvmArgs ) throws Exception {
+    if ( stopFile == null ) {
+      assumeTrue( "SIGTERM", !windows() );
+    }
     int port;
     try ( ServerSocket s = new ServerSocket( 0 ) ) {
       port = s.getLocalPort();
@@ -90,6 +98,9 @@ public class SigtermCarteTest {
     if ( waitSeconds != null ) {
       b.environment().put( TrayConfig.ENV_SHUTDOWN_WAIT_SECONDS, waitSeconds );
     }
+    if ( stopFile != null ) {
+      b.environment().put( StopFile.SETTING, stopFile.toString() );
+    }
     carte = b.start();
     assertTrue( log(), StubTray.await( () -> !carte.isAlive() || log().contains( "CHILD run started" ), 90_000 ) );
     assertTrue( log(), carte.isAlive() );
@@ -114,9 +125,13 @@ public class SigtermCarteTest {
   }
 
   private long exited( int withinSeconds ) throws Exception {
+    return exited( withinSeconds, 143 ); // as Java exits on SIGTERM
+  }
+
+  private long exited( int withinSeconds, int code ) throws Exception {
     long start = System.nanoTime();
     assertTrue( log(), carte.waitFor( withinSeconds, TimeUnit.SECONDS ) );
-    assertEquals( log(), 143, carte.exitValue() ); // as Java exits on SIGTERM
+    assertEquals( log(), code, carte.exitValue() );
     return TimeUnit.NANOSECONDS.toSeconds( System.nanoTime() - start );
   }
 
@@ -192,5 +207,57 @@ public class SigtermCarteTest {
         return false;
       }
     }, 30_000 ) );
+  }
+
+  /**
+   * CWDI-391: where Carte gets no SIGTERM (Windows, where Process.destroy ends a process at once; here -Xrs keeps
+   * SIGTERM from Carte), the launcher's stop file lets the running work finish as SIGTERM does, and Carte then exits
+   * normally.
+   */
+  @Test
+  public void aStopFileLetsTheJobFinishWithoutAnySignal() throws Exception {
+    stopFile = tmp.getRoot().toPath().resolve( "data" ).resolve( "worker.stop" );
+    Files.createDirectories( stopFile.getParent() );
+    Files.write( stopFile, new byte[ 0 ] ); // left over from an earlier stop: removed, and Carte keeps running
+    start( "60", "job", "later-files.kjb", "-Xrs" );
+    assertTrue( log(), log().contains( "Watching " + stopFile + " for a stop request" ) );
+    assertFalse( "the old stop file was removed at the start", Files.exists( stopFile ) );
+    assertTrue( log(), carte.isAlive() );
+
+    Files.write( stopFile, new byte[ 0 ] );
+    long took = exited( 40, 0 );
+    assertTrue( took + " s", took < 30 );
+    assertTrue( log(), log().contains( "Asked to stop (worker.stop)" ) );
+    assertEquals( log(), 3, rows() ); // the job opened its files after the request, and finished
+    assertEquals( 1, tray.count( "POST", "/workers/w1/drain" ) );
+    assertEquals( "Finished", lastStatusBeforeDeregistering() );
+    assertEquals( 1, tray.count( "DELETE", "/workers/w1" ) );
+    assertFalse( Files.exists( stopFile ) );
+  }
+
+  /** On Linux and macOS the launcher sends both: whichever comes first stops Carte, once. */
+  @Test
+  public void aStopFileAndSigtermTogetherStopCarteOnce() throws Exception {
+    assumeTrue( "SIGTERM", !windows() );
+    stopFile = tmp.getRoot().toPath().resolve( "worker.stop" );
+    start( "60", "job", "later-files.kjb" );
+    Files.write( stopFile, new byte[ 0 ] );
+    sigterm();
+    assertTrue( log(), carte.waitFor( 40, TimeUnit.SECONDS ) );
+    assertTrue( log(), carte.exitValue() == 0 || carte.exitValue() == 143 );
+    assertEquals( log(), 3, rows() );
+    assertEquals( 1, tray.count( "POST", "/workers/w1/drain" ) );
+    assertEquals( 1, tray.count( "DELETE", "/workers/w1" ) );
+  }
+
+  /** Without a wait, the stop file still stops Carte, at once. */
+  @Test
+  public void aStopFileWithoutTheWaitStopsAtOnce() throws Exception {
+    stopFile = tmp.getRoot().toPath().resolve( "worker.stop" );
+    start( null, "job", "later-files.kjb", "-Xrs" );
+    Files.write( stopFile, new byte[ 0 ] );
+    exited( 30, 0 );
+    assertEquals( 0, rows() );
+    assertEquals( 0, tray.count( "POST", "/workers/w1/drain" ) );
   }
 }
