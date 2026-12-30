@@ -29,9 +29,11 @@
 
   <properties>
     <assembly.dir>${project.build.directory}/assembly</assembly.dir>
-    <!-- Plugin Manager (CWDI-360/361): org.pentaho.helix, from rmansoor/helix-plugin-core's packages. A SNAPSHOT
-         until helix-plugin-core has a release. -->
-    <helix-plugin-core.version>0.1.0-SNAPSHOT</helix-plugin-core.version>
+    <!-- Plugin Manager (CWDI-360/361/363): org.pentaho.helix, from rmansoor/helix-plugin-core's packages. A SNAPSHOT
+         until helix-plugin-core has a release; a PDI release must not ship one, so it needs helix-plugin-core 0.2.0
+         released first. 0.2.0 brings the catalog and its mirror (link, available, install <id>), which the designer's
+         Plugin Manager window runs through pdi-plugins. -->
+    <helix-plugin-core.version>0.2.0-SNAPSHOT</helix-plugin-core.version>
   </properties>
 
   <modules>

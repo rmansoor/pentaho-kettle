@@ -6850,6 +6850,28 @@ public class Spoon extends ApplicationWindow implements AddUndoPositionInterface
   /**
    * Show a plugin browser
    */
+  /**
+   * Tools > Plugin Manager (CWDI-363): this PDI's plugins, updates and plugins from the catalog, and the changes waiting
+   * for the next start. It runs the pdi-plugins command line that ships in {@code lib/}.
+   */
+  public void showPluginManager() {
+    String home = Const.getDIHomeDirectory();
+    java.nio.file.Path di = java.nio.file.Paths.get( Utils.isEmpty( home ) ? System.getProperty( "user.dir" ) : home )
+      .toAbsolutePath().normalize();
+    org.pentaho.di.ui.spoon.pluginmanager.PdiPluginsRunner.Local runner =
+      org.pentaho.di.ui.spoon.pluginmanager.PdiPluginsRunner.Local.of( di );
+    if ( !runner.available() ) {
+      MessageBox mb = new MessageBox( shell, SWT.OK | SWT.ICON_INFORMATION );
+      mb.setText( BaseMessages.getString( PKG, "Spoon.PluginManager.Title" ) );
+      mb.setMessage( BaseMessages.getString( PKG, "Spoon.PluginManager.NoCommandLine", di.resolve( "lib" ).toString() ) );
+      mb.open();
+      return;
+    }
+    new org.pentaho.di.ui.spoon.pluginmanager.PluginManagerDialog( shell,
+      new org.pentaho.di.ui.spoon.pluginmanager.PluginManagerModel( runner,
+        org.pentaho.di.ui.spoon.pluginmanager.PluginLicenseStates.find( Spoon.class.getClassLoader() ) ) ).open();
+  }
+
   public void showPluginInfo() {
     try {
       // First we collect information concerning all the plugin types...

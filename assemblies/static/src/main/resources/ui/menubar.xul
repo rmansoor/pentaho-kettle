@@ -180,6 +180,7 @@
         <menuseparator />
         <menuitem id="edit-options" label="${Spoon.Menu.Edit.Options}" command="spoon.editOptions()" />
         <menuseparator />
+        <menuitem id="tools-plugin-manager" label="${Spoon.Menu.Tools.PluginManager}" command="spoon.showPluginManager()" />
         <menuitem id="help-plugins" label="${Spoon.Menu.ShowPluginInfo}" command="spoon.showPluginInfo()" />
       </menupopup>
     </menu>
