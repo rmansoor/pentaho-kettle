@@ -46,10 +46,7 @@
     <mondrianinput-plugin.version>${project.version}</mondrianinput-plugin.version>
     <jms-streaming-plugin.version>${project.version}</jms-streaming-plugin.version>
     <pentaho-googledrive-vfs-plugin.version>${project.version}</pentaho-googledrive-vfs-plugin.version>
-    <!-- Cassandra, TPT, Vertica and MongoDB plugins: not published by helix-10.1-deps yet (CWDI-601), kept at the old ask -->
-    <pentaho-cassandra-plugin.version>2.0.0-SNAPSHOT</pentaho-cassandra-plugin.version>
-    <vertica-bulkloader-plugin.version>2.0.0-SNAPSHOT</vertica-bulkloader-plugin.version>
-    <pentaho-mongodb-plugin.version>2.0.0-SNAPSHOT</pentaho-mongodb-plugin.version>
+    <!-- Cassandra, Teradata TPT, Vertica and MongoDB plugins are not in the public plugins assembly (CWDI-601) -->
     <engine-configuration-plugin.version>${project.version}</engine-configuration-plugin.version>
     <metastore-locator-plugin.version>${project.version}</metastore-locator-plugin.version>
     <tray-plugin.version>${project.version}</tray-plugin.version>
@@ -433,42 +430,6 @@
       <groupId>org.pentaho.di.plugins</groupId>
       <artifactId>pentaho-googledrive-vfs-plugin</artifactId>
       <version>${pentaho-googledrive-vfs-plugin.version}</version>
-      <type>zip</type>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>org.pentaho</groupId>
-      <artifactId>pentaho-cassandra-plugin-package</artifactId>
-      <version>${pentaho-cassandra-plugin.version}</version>
-      <type>zip</type>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>com.pentaho.di.plugins</groupId>
-      <artifactId>mongodb-plugin</artifactId>
-      <version>${pentaho-mongodb-plugin.version}</version>
-      <type>zip</type>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>org.pentaho</groupId>
-      <artifactId>vertica-bulkloader-plugin</artifactId>
-      <version>${vertica-bulkloader-plugin.version}</version>
       <type>zip</type>
       <exclusions>
         <exclusion>
