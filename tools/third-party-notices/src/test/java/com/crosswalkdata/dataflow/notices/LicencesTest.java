@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 CrossWalk Data
+package com.crosswalkdata.dataflow.notices;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import java.util.List;
+
+import org.junit.Test;
+
+public class LicencesTest {
+
+  @Test
+  public void namesFromPoms() {
+    assertEquals( "Apache-2.0", Licences.normalize( "The Apache Software License, Version 2.0" ) );
+    assertEquals( "Apache-2.0", Licences.normalize( "ASL 2.0" ) );
+    assertEquals( "LGPL-2.1", Licences.normalize( "GNU Lesser General Public License, Version 2.1" ) );
+    assertEquals( "LGPL-3.0", Licences.normalize( "GNU Lesser General Public License v3.0" ) );
+    assertEquals( "EPL-1.0", Licences.normalize( "Eclipse Public License - v 1.0" ) );
+    assertEquals( "EPL-2.0", Licences.normalize( "Eclipse Public License v2.0" ) );
+    assertEquals( "EDL-1.0", Licences.normalize( "Eclipse Distribution License - v 1.0" ) );
+    assertEquals( "MPL-1.1", Licences.normalize( "Mozilla Public License 1.1 (MPL 1.1)" ) );
+    assertEquals( "MPL-2.0", Licences.normalize( "Mozilla Public License, Version 2.0" ) );
+    assertEquals( "MIT", Licences.normalize( "MIT License" ) );
+    assertEquals( "BSD", Licences.normalize( "New BSD License" ) );
+    assertEquals( "GPL-2.0-with-classpath-exception",
+      Licences.normalize( "CDDL + GPLv2 with classpath exception" ) );
+    assertEquals( "CDDL", Licences.normalize( "Common Development and Distribution License 1.1" ) );
+    assertEquals( "GPL", Licences.normalize( "GNU General Public License, version 2" ) );
+    assertEquals( "AGPL", Licences.normalize( "GNU Affero General Public License" ) );
+    assertEquals( "BUSL", Licences.normalize( "Business Source License 1.1" ) );
+    assertEquals( "Proprietary", Licences.normalize( "Hitachi Vantara proprietary and confidential" ) );
+    assertEquals( Licences.UNKNOWN, Licences.normalize( null ) );
+    assertEquals( Licences.UNKNOWN, Licences.normalize( "Some licence nobody knows" ) );
+  }
+
+  @Test
+  public void shortTokensNeedWordBoundaries() {
+    // "permitted" contains "mit", "basline" contains "asl": neither may count
+    assertEquals( Licences.UNKNOWN, Licences.normalize( "Use permitted by the author" ) );
+    assertEquals( Licences.UNKNOWN, Licences.normalize( "basline terms" ) );
+  }
+
+  @Test
+  public void licenceTextIsRecognised() {
+    assertEquals( "Apache-2.0", Licences.fromText( "  Apache License\n  Version 2.0, January 2004\n" ) );
+    assertEquals( "MIT", Licences.fromText( "Permission is hereby granted, free of charge, to any person" ) );
+    assertEquals( "BSD", Licences.fromText( "Redistribution and use in source and binary forms, with or" ) );
+    assertEquals( "GPL", Licences.fromText( "GNU GENERAL PUBLIC LICENSE Version 2, June 1991" ) );
+    assertEquals( Licences.UNKNOWN, Licences.fromText( "hello" ) );
+  }
+
+  @Test
+  public void allowList() {
+    assertTrue( Licences.allowed( List.of( "Apache-2.0" ) ) );
+    assertTrue( Licences.allowed( List.of( "LGPL-2.1" ) ) );
+    assertTrue( Licences.allowed( List.of( "GPL", "CDDL" ) ) ); // dual: the user may pick CDDL
+    assertFalse( Licences.allowed( List.of( "GPL" ) ) );
+    assertFalse( Licences.allowed( List.of( "LGPL-3.0" ) ) );
+    assertFalse( Licences.allowed( List.of( "BUSL" ) ) );
+    assertFalse( Licences.allowed( List.of( Licences.UNKNOWN ) ) );
+  }
+  @Test
+  public void namedButNotAllowed() {
+    assertEquals( "NCSA", Licences.normalize( "The University of Illinois/NCSA Open Source License (NCSA)" ) );
+    assertEquals( "Plexus", Licences.normalize( "Plexus (https://github.com/dom4j/dom4j/blob/master/LICENSE)" ) );
+    assertEquals( "IPL-1.0", Licences.normalize( "IBM Public License Version 1.0" ) );
+    assertEquals( "CPL-1.0", Licences.normalize( "CPL (http://www.opensource.org/licenses/cpl1.0.txt)" ) );
+    assertEquals( "Jaxen", Licences.normalize( "http://jaxen.codehaus.org/license.html" ) );
+    assertFalse( Licences.allowed( List.of( "NCSA", "Plexus", "IPL-1.0", "CPL-1.0", "Jaxen" ) ) );
+  }
+}

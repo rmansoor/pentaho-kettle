@@ -681,6 +681,7 @@
         <module>engine-ext</module>
         <module>core</module>
         <module>licensing-api</module>
+        <module>tools/third-party-notices</module>
         <module>engine</module>
         <module>dbdialog</module>
         <module>ui</module>

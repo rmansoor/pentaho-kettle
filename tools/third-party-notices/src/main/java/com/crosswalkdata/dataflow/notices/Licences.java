@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 CrossWalk Data
+package com.crosswalkdata.dataflow.notices;
+
+import java.util.Collection;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Maps the free-text licence names found in poms, manifests and LICENSE files to short identifiers, and decides
+ * which ones the public build may ship.
+ */
+public final class Licences {
+
+  public static final String UNKNOWN = "UNKNOWN";
+
+  /** Licences a shipped jar may carry (CWDI-612; the user's rule from 2026-12-29 plus common permissive ones). */
+  static final Set<String> ALLOWED = Set.of(
+    "Apache-2.0", "LGPL-2.1", "EPL-1.0", "EPL-2.0", "EDL-1.0", "MPL-1.1", "MPL-2.0", "JSON", "BSD", "MIT",
+    "CDDL", "GPL-2.0-with-classpath-exception", "Public-Domain", "CC0-1.0", "Bouncy-Castle", "Unicode-ICU",
+    "ISC", "Zlib" );
+
+  private Licences() {
+  }
+
+  /** Short identifier for a licence name or URL; {@link #UNKNOWN} when nothing matches. */
+  public static String normalize( String text ) {
+    if ( text == null || text.isBlank() ) {
+      return UNKNOWN;
+    }
+    String t = text.toLowerCase( Locale.ROOT ).replaceAll( "[\\s,_-]+", " " ).trim();
+    // order matters: the more specific names first
+    if ( t.contains( "business source" ) || t.matches( ".*\\bbsl\\b.*" ) || t.contains( "busl" ) ) {
+      return "BUSL";
+    }
+    if ( t.contains( "proprietary" ) || t.contains( "confidential" ) || t.contains( "commercial" ) ) {
+      return "Proprietary";
+    }
+    if ( t.contains( "server side public" ) || t.contains( "sspl" ) ) {
+      return "SSPL";
+    }
+    if ( t.contains( "affero" ) || t.contains( "agpl" ) ) {
+      return "AGPL";
+    }
+    if ( t.contains( "classpath exception" ) || t.contains( "classpath extension" ) ) {
+      return "GPL-2.0-with-classpath-exception";
+    }
+    if ( t.contains( "lesser" ) || t.contains( "lgpl" ) || t.contains( "library general public" ) ) {
+      return t.contains( "3" ) && !t.contains( "2.1" ) ? "LGPL-3.0" : "LGPL-2.1";
+    }
+    if ( t.contains( "cddl" ) || t.contains( "common development and distribution" ) ) {
+      return "CDDL";
+    }
+    if ( t.contains( "gpl" ) || t.contains( "general public license" ) ) {
+      return "GPL";
+    }
+    // named licences that are not on the allow-list: recognised so the report is clear, decided by a reviewer
+    if ( t.contains( "ncsa" ) || t.contains( "university of illinois" ) ) {
+      return "NCSA";
+    }
+    if ( t.contains( "plexus" ) ) {
+      return "Plexus";
+    }
+    if ( t.contains( "extreme! lab" ) || t.contains( "extreme lab" ) || t.contains( "indiana university" ) ) {
+      return "Indiana-Extreme-Lab";
+    }
+    if ( t.contains( "jaxen" ) ) {
+      return "Jaxen";
+    }
+    if ( t.contains( "ibm public license" ) || t.matches( ".*\\bipl\\b.*" ) ) {
+      return "IPL-1.0";
+    }
+    if ( t.contains( "common public license" ) || t.matches( ".*\\bcpl\\b.*" ) || t.contains( "cpl1.0" ) ) {
+      return "CPL-1.0";
+    }
+    if ( t.contains( "apache" ) || t.matches( ".*\\b(asf|asl)\\b.*" ) ) {
+      return t.contains( "1.1" ) && !t.contains( "2" ) ? "Apache-1.1" : "Apache-2.0";
+    }
+    if ( t.contains( "eclipse distribution" ) || t.matches( ".*\\bedl\\b.*" ) ) {
+      return "EDL-1.0";
+    }
+    if ( t.contains( "eclipse public" ) || t.matches( ".*\\bepl\\b.*" ) ) {
+      return t.contains( "2" ) ? "EPL-2.0" : "EPL-1.0";
+    }
+    if ( t.contains( "mozilla" ) || t.matches( ".*\\bmpl\\b.*" ) ) {
+      return t.contains( "1.1" ) ? "MPL-1.1" : "MPL-2.0";
+    }
+    if ( t.contains( "json license" ) || t.equals( "json" ) ) {
+      return "JSON";
+    }
+    if ( t.contains( "bouncy castle" ) ) {
+      return "Bouncy-Castle";
+    }
+    if ( t.contains( "unicode" ) || t.contains( "icu license" ) ) {
+      return "Unicode-ICU";
+    }
+    if ( t.matches( ".*\\bmit\\b.*" ) || t.contains( "expat" ) ) {
+      return "MIT";
+    }
+    if ( t.matches( ".*\\bbsd\\b.*" ) ) {
+      return "BSD";
+    }
+    if ( t.matches( ".*\\bisc\\b.*" ) ) {
+      return "ISC";
+    }
+    if ( t.contains( "zlib" ) ) {
+      return "Zlib";
+    }
+    if ( t.contains( "cc0" ) ) {
+      return "CC0-1.0";
+    }
+    if ( t.contains( "public domain" ) ) {
+      return "Public-Domain";
+    }
+    return UNKNOWN;
+  }
+
+  /** Recognises a licence from the start of a LICENSE file's text. */
+  public static String fromText( String text ) {
+    if ( text == null ) {
+      return UNKNOWN;
+    }
+    String head = text.length() > 4000 ? text.substring( 0, 4000 ) : text;
+    String t = head.toLowerCase( Locale.ROOT );
+    if ( t.contains( "apache license" ) && t.contains( "version 2.0" ) ) {
+      return "Apache-2.0";
+    }
+    if ( t.contains( "permission is hereby granted, free of charge" ) ) {
+      return "MIT";
+    }
+    if ( t.contains( "redistribution and use in source and binary forms" ) ) {
+      return "BSD";
+    }
+    if ( t.contains( "eclipse public license" ) ) {
+      return t.contains( "version 2.0" ) || t.contains( "v 2.0" ) ? "EPL-2.0" : "EPL-1.0";
+    }
+    if ( t.contains( "mozilla public license" ) ) {
+      return t.contains( "version 1.1" ) ? "MPL-1.1" : "MPL-2.0";
+    }
+    if ( t.contains( "gnu lesser general public license" ) ) {
+      return t.contains( "version 3" ) ? "LGPL-3.0" : "LGPL-2.1";
+    }
+    if ( t.contains( "gnu general public license" ) ) {
+      return t.contains( "classpath exception" ) ? "GPL-2.0-with-classpath-exception" : "GPL";
+    }
+    if ( t.contains( "common development and distribution license" ) ) {
+      return "CDDL";
+    }
+    return UNKNOWN;
+  }
+
+  /** A jar may ship when at least one of its licences is allowed (dual licensing lets the user choose). */
+  public static boolean allowed( Collection<String> ids ) {
+    for ( String id : ids ) {
+      if ( ALLOWED.contains( id ) ) {
+        return true;
+      }
+    }
+    return false;
+  }
+}

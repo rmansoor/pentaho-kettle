@@ -15,7 +15,8 @@
 
   <properties>
     <pentaho-launcher.version>2.0.0-SNAPSHOT</pentaho-launcher.version>
-    <oss-licenses.version>2.0.0-SNAPSHOT</oss-licenses.version>
+    <exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
+    <third-party-overrides.path>../../third-party-licence-overrides.properties</third-party-overrides.path>
 
     <!-- swt -->
     <org.eclipse.swt.gtk.linux.x86.version>3.108.0</org.eclipse.swt.gtk.linux.x86.version>
@@ -28,6 +29,13 @@
 
   <dependencies>
     <dependency>
+      <!-- build tool only (CWDI-612): not packaged, the assembly lists what it includes -->
+      <groupId>com.crosswalkdata.dataflow</groupId>
+      <artifactId>third-party-notices</artifactId>
+      <version>${project.version}</version>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
       <groupId>pentaho</groupId>
       <artifactId>pentaho-application-launcher</artifactId>
       <version>${pentaho-launcher.version}</version>
@@ -37,12 +45,6 @@
           <artifactId>*</artifactId>
         </exclusion>
       </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>pentaho</groupId>
-      <artifactId>oss-licenses</artifactId>
-      <version>${oss-licenses.version}</version>
-      <type>zip</type>
     </dependency>
     <!-- swt -->
     <dependency>
@@ -193,6 +195,32 @@
                     <descriptor>${basedir}/src/assemblies/assembly.xml</descriptor>
                   </descriptors>
                   <appendAssemblyId>false</appendAssemblyId>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <!-- CWDI-612: third-party notices from the jars in the zip, and the licence allow-list check -->
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <version>${exec-maven-plugin.version}</version>
+            <executions>
+              <execution>
+                <id>third-party-notices</id>
+                <phase>package</phase>
+                <goals>
+                  <goal>java</goal>
+                </goals>
+                <configuration>
+                  <mainClass>com.crosswalkdata.dataflow.notices.ThirdPartyNotices</mainClass>
+                  <classpathScope>compile</classpathScope>
+                  <arguments>
+                    <argument>${project.build.directory}/${project.build.finalName}.zip</argument>
+                    <argument>--repo</argument>
+                    <argument>${settings.localRepository}</argument>
+                    <argument>--overrides</argument>
+                    <argument>${project.basedir}/${third-party-overrides.path}</argument>
+                  </arguments>
                 </configuration>
               </execution>
             </executions>
