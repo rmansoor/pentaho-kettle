@@ -109,6 +109,9 @@ class KettleRowOpener implements TrayRowsServlet.Opener {
     if ( meta.findStep( step ) == null ) {
       throw new TrayRunServlet.NotFoundException( "no step '" + step + "' in transformation " + meta.getName() );
     }
+    // CWDI-617: the step fields are read below, before the Trans activates the parameters; a Table input whose SQL
+    // names ${PARAM} needs their values (or defaults) by then
+    meta.activateParameters();
     SourcePushDown.Outcome pushDown = null;
     ScanValues values = null;
     if ( scan != null ) {
