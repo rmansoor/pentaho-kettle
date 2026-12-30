@@ -129,4 +129,45 @@ public class KettleRowOpenerTest {
       assertEquals( "no step 'nope' in transformation numbers", e.getMessage() );
     }
   }
+  /** CWDI-617: a Table input whose SQL names a pipeline parameter has its fields, and its rows, on the default too. */
+  @Test
+  public void aTableInputWithAParameterInItsSqlIsRead() throws Exception {
+    try ( java.sql.Connection keep = java.sql.DriverManager.getConnection( "jdbc:h2:mem:rows617;DB_CLOSE_DELAY=-1",
+      "sa", "" ); java.sql.Statement s = keep.createStatement() ) {
+      s.execute( "CREATE TABLE t (id INT)" );
+      s.execute( "INSERT INTO t SELECT X FROM SYSTEM_RANGE(1, 10)" );
+      org.pentaho.di.trans.TransMeta meta = new org.pentaho.di.trans.TransMeta();
+      meta.setName( "params" );
+      meta.addParameterDefinition( "MIN_ID", "4", "" );
+      org.pentaho.di.core.database.DatabaseMeta db = new org.pentaho.di.core.database.DatabaseMeta( "h2", "H2",
+        "Native", "", "mem:rows617;DB_CLOSE_DELAY=-1", "-1", "sa", "" );
+      meta.addDatabase( db );
+      org.pentaho.di.trans.steps.tableinput.TableInputMeta in = new org.pentaho.di.trans.steps.tableinput.TableInputMeta();
+      in.setDefault();
+      in.setDatabaseMeta( db );
+      in.setSQL( "SELECT id FROM t WHERE id >= ${MIN_ID} ORDER BY id" );
+      in.setVariableReplacementActive( true );
+      org.pentaho.di.trans.step.StepMeta read = new org.pentaho.di.trans.step.StepMeta( "read", in );
+      org.pentaho.di.trans.step.StepMeta out = new org.pentaho.di.trans.step.StepMeta( "out",
+        new org.pentaho.di.trans.steps.dummytrans.DummyTransMeta() );
+      meta.addStep( read );
+      meta.addStep( out );
+      meta.addTransHop( new org.pentaho.di.trans.TransHopMeta( read, out ) );
+      File ktr = java.nio.file.Files.createTempFile( "params", ".ktr" ).toFile();
+      ktr.deleteOnExit();
+      java.nio.file.Files.writeString( ktr.toPath(), meta.getXML() );
+
+      StringBuilder error = new StringBuilder();
+      List<String> rows = read( request( "file", ktr.getAbsolutePath(), null ), "out", error );
+      assertEquals( "", error.toString() );
+      assertEquals( 7, rows.size() ); // the default, MIN_ID=4
+      rows = read( request( "file", ktr.getAbsolutePath(), "{\"MIN_ID\":\"9\"}" ), "out", error );
+      assertEquals( "", error.toString() );
+      List<Integer> ids = new ArrayList<>();
+      for ( String row : rows ) {
+        ids.add( ( (Number) JSON.readValue( row, List.class ).get( 0 ) ).intValue() );
+      }
+      assertEquals( List.of( 9, 10 ), ids );
+    }
+  }
 }
