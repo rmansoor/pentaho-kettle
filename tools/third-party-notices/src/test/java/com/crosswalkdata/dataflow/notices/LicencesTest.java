@@ -49,6 +49,10 @@ public class LicencesTest {
     assertEquals( "MIT", Licences.fromText( "Permission is hereby granted, free of charge, to any person" ) );
     assertEquals( "BSD", Licences.fromText( "Redistribution and use in source and binary forms, with or" ) );
     assertEquals( "GPL", Licences.fromText( "GNU GENERAL PUBLIC LICENSE Version 2, June 1991" ) );
+    // jug-lgpl's LICENSE file: no "GNU" in it
+    assertEquals( "LGPL-2.1", Licences.fromText(
+      "This copy of Java Uuid/guid Generator (JUG) is licensed under the Lesser General Public License (LGPL), "
+        + "version 2.1" ) );
     assertEquals( Licences.UNKNOWN, Licences.fromText( "hello" ) );
   }
 
@@ -63,12 +67,16 @@ public class LicencesTest {
     assertFalse( Licences.allowed( List.of( Licences.UNKNOWN ) ) );
   }
   @Test
-  public void namedButNotAllowed() {
+  public void reviewerApprovedNamedLicences() {
     assertEquals( "NCSA", Licences.normalize( "The University of Illinois/NCSA Open Source License (NCSA)" ) );
     assertEquals( "Plexus", Licences.normalize( "Plexus (https://github.com/dom4j/dom4j/blob/master/LICENSE)" ) );
     assertEquals( "IPL-1.0", Licences.normalize( "IBM Public License Version 1.0" ) );
     assertEquals( "CPL-1.0", Licences.normalize( "CPL (http://www.opensource.org/licenses/cpl1.0.txt)" ) );
     assertEquals( "Jaxen", Licences.normalize( "http://jaxen.codehaus.org/license.html" ) );
-    assertFalse( Licences.allowed( List.of( "NCSA", "Plexus", "IPL-1.0", "CPL-1.0", "Jaxen" ) ) );
+    assertEquals( "Indiana-Extreme-Lab",
+      Licences.normalize( "Indiana University Extreme! Lab Software License" ) );
+    for ( String id : List.of( "NCSA", "Plexus", "IPL-1.0", "CPL-1.0", "Jaxen", "Indiana-Extreme-Lab" ) ) {
+      assertTrue( id, Licences.allowed( List.of( id ) ) );
+    }
   }
 }

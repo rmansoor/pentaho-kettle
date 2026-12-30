@@ -14,11 +14,17 @@ public final class Licences {
 
   public static final String UNKNOWN = "UNKNOWN";
 
-  /** Licences a shipped jar may carry (CWDI-612; the user's rule from 2026-12-29 plus common permissive ones). */
+  /**
+   * Licences a shipped jar may carry (CWDI-612). The user's rule (2026-12-29): Apache-2.0, LGPL-2.1, EPL, MPL, JSON.
+   * Confirmed by the reviewer for binary redistribution with their notices (2026-12-30): BSD, MIT, ISC, Zlib,
+   * CC0/public domain, Bouncy Castle, Unicode/ICU, EDL-1.0, CDDL-1.0/1.1, GPL-2.0 with classpath exception, and
+   * NCSA, Plexus (dom4j, BSD-style), Jaxen (BSD-style), Indiana Extreme Lab (BSD-style with attribution), CPL-1.0
+   * and IPL-1.0.
+   */
   static final Set<String> ALLOWED = Set.of(
     "Apache-2.0", "LGPL-2.1", "EPL-1.0", "EPL-2.0", "EDL-1.0", "MPL-1.1", "MPL-2.0", "JSON", "BSD", "MIT",
     "CDDL", "GPL-2.0-with-classpath-exception", "Public-Domain", "CC0-1.0", "Bouncy-Castle", "Unicode-ICU",
-    "ISC", "Zlib" );
+    "ISC", "Zlib", "NCSA", "Plexus", "Jaxen", "Indiana-Extreme-Lab", "CPL-1.0", "IPL-1.0" );
 
   private Licences() {
   }
@@ -54,7 +60,7 @@ public final class Licences {
     if ( t.contains( "gpl" ) || t.contains( "general public license" ) ) {
       return "GPL";
     }
-    // named licences that are not on the allow-list: recognised so the report is clear, decided by a reviewer
+    // named licences decided by the reviewer (2026-12-30)
     if ( t.contains( "ncsa" ) || t.contains( "university of illinois" ) ) {
       return "NCSA";
     }
@@ -137,7 +143,7 @@ public final class Licences {
     if ( t.contains( "mozilla public license" ) ) {
       return t.contains( "version 1.1" ) ? "MPL-1.1" : "MPL-2.0";
     }
-    if ( t.contains( "gnu lesser general public license" ) ) {
+    if ( t.contains( "lesser general public license" ) ) {
       return t.contains( "version 3" ) ? "LGPL-3.0" : "LGPL-2.1";
     }
     if ( t.contains( "gnu general public license" ) ) {
