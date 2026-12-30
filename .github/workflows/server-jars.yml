@@ -106,13 +106,13 @@ jobs:
       # the server-jars build doesn't take on the whole kettle-core suite.
       # kettle-core's Helix changes: the staged plugin changes hook, and the VFS options vfsc gets (CWBA-741)
       # It is also packaged and published: the server's kettle-core must be this one, or neither change is on the server.
-      - name: Build kettle-core and test its Helix changes (staged plugin changes hook, VFS options)
+      - name: Build kettle-core and test its Helix changes (staged plugin changes hook, VFS options, plugin parent loader)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # install, not package: later steps need this branch's kettle-core and its tests jar from the local repository.
           # Otherwise Maven's daily snapshot check fetches GitHub Packages' older kettle-core, which has no tests jar.
-          .github/ci-mvn.sh -B -ntp -pl core install -Dtest='StagedPluginChangesTest,KettleVFSTest,KettleVFSRunVariablesTest' -Dsurefire.failIfNoSpecifiedTests=false
+          .github/ci-mvn.sh -B -ntp -pl core install -Dtest='StagedPluginChangesTest,KettleVFSTest,KettleVFSRunVariablesTest,PluginParentLoaderTest' -Dsurefire.failIfNoSpecifiedTests=false
 
       - name: kettle-core carries the Helix changes
         run: |
