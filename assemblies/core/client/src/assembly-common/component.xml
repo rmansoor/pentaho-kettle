@@ -39,15 +39,6 @@
     </dependencySet>
     <dependencySet>
       <includes>
-        <include>org.eclipse.swt:*.win32.x86</include>
-      </includes>
-      <outputDirectory>libswt/win32</outputDirectory>
-      <outputFileNameMapping>swt.jar</outputFileNameMapping>
-      <useTransitiveDependencies>false</useTransitiveDependencies>
-      <useProjectArtifact>false</useProjectArtifact>
-    </dependencySet>
-    <dependencySet>
-      <includes>
         <include>org.eclipse.platform:*.win32.x86_64</include>
       </includes>
       <outputDirectory>libswt/win64</outputDirectory>

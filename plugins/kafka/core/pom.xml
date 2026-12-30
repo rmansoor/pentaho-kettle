@@ -102,12 +102,6 @@
       <scope>test</scope>
     </dependency>
     <dependency>
-      <groupId>pentaho</groupId>
-      <artifactId>pentaho-metaverse-core</artifactId>
-      <version>${metaverse-core.version}</version>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
       <groupId>com.tinkerpop</groupId>
       <artifactId>frames</artifactId>
       <version>${dependency.com.tinkerpop.frames.version}</version>
@@ -167,6 +161,13 @@
         </property>
       </activation>
       <dependencies>
+        <!-- metaverse-core is only needed by the integration tests (src/it) -->
+        <dependency>
+          <groupId>pentaho</groupId>
+          <artifactId>pentaho-metaverse-core</artifactId>
+          <version>${metaverse-core.version}</version>
+          <scope>test</scope>
+        </dependency>
         <dependency>
           <groupId>pentaho</groupId>
           <artifactId>pentaho-metaverse-core</artifactId>
