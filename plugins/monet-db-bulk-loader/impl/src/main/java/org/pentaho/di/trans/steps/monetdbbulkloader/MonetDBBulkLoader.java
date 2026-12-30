@@ -38,7 +38,6 @@ import org.pentaho.di.trans.step.StepDataInterface;
 import org.pentaho.di.trans.step.StepInterface;
 import org.pentaho.di.trans.step.StepMeta;
 import org.pentaho.di.trans.step.StepMetaInterface;
-import org.pentaho.di.trans.steps.tableagilemart.AgileMartUtil;
 
 import java.util.Date;
 import java.util.List;
@@ -59,7 +58,6 @@ public class MonetDBBulkLoader extends BaseStep implements StepInterface {
   private String message;
   private TransMeta localTransMeta;
   protected long rowsWritten = -1;
-  private AgileMartUtil util = new AgileMartUtil();
   private RowMetaInterface physicalTableRowMeta;
 
   public String getMessage() {
@@ -176,7 +174,6 @@ public class MonetDBBulkLoader extends BaseStep implements StepInterface {
           } finally {
             data.mserver.close();
           }
-          util.updateMetadata( meta, rowsWritten );
         }
         return false;
       }
@@ -394,8 +391,6 @@ public class MonetDBBulkLoader extends BaseStep implements StepInterface {
       throw new KettleException( "Error while truncating table " + table, e );
     }
 
-    // try to update the metadata registry
-    util.updateMetadata( meta, -1 );
     if ( log.isDetailed() ) {
       logDetailed( "Successfull: " + cmd );
     }
