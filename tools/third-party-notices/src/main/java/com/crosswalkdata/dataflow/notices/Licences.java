@@ -22,12 +22,13 @@ public final class Licences {
    * and IPL-1.0; HPND (the CUP parser generator licence, javacup) on 2026-12-30 13:57. The user, 2026-12-30 14:38:
    * LGPL with an unstated version for unmodified jars (shipped with their licence texts), and SPL-1.0 (NetBeans
    * MDR). LGPL-2.0 and LGPL-3.0 stay off the list; an "or any later version" LGPL-2.0 jar is elected as 2.1 by an
-   * override.
+   * override. Reviewer 2026-12-31: W3C Software Notice and License (flute, sac) and Apache-1.1 (avalon-framework 4.1.5),
+   * permissive and in the same class as BSD and MIT.
    */
   static final Set<String> ALLOWED = Set.of(
     "Apache-2.0", "LGPL-2.1", "EPL-1.0", "EPL-2.0", "EDL-1.0", "MPL-1.1", "MPL-2.0", "JSON", "BSD", "MIT",
     "CDDL", "GPL-2.0-with-classpath-exception", "Public-Domain", "CC0-1.0", "Bouncy-Castle", "Unicode-ICU",
-    "ISC", "Zlib", "NCSA", "Plexus", "Jaxen", "Indiana-Extreme-Lab", "CPL-1.0", "IPL-1.0", "HPND", "LGPL", "SPL-1.0" );
+    "ISC", "Zlib", "NCSA", "Plexus", "Jaxen", "Indiana-Extreme-Lab", "CPL-1.0", "IPL-1.0", "HPND", "LGPL", "SPL-1.0", "W3C", "Apache-1.1" );
 
   private Licences() {
   }
@@ -75,6 +76,9 @@ public final class Licences {
     // named licences decided by the reviewer (2026-12-30)
     if ( t.contains( "sun public license" ) || t.matches( ".*\\bspl\\b.*" ) ) {
       return "SPL-1.0";
+    }
+    if ( t.matches( ".*\\bw3c\\b.*" ) ) {
+      return "W3C";
     }
     if ( t.contains( "historical permission" ) || t.matches( ".*\\bhpnd\\b.*" ) ) {
       return "HPND";
