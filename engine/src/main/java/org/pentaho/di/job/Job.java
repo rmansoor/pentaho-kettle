@@ -904,6 +904,11 @@ public class Job extends Thread implements VariableSpace, NamedParams, HasLogCha
             // Same as before: blocks until it's done
             //
             res = execute( nr + 1, newResult, nextEntry, jobEntryCopy, nextComment, handOff );
+          } catch ( HopLoopTooDeepException e ) {
+            throw e; // [helix] CWDI-644: said once, by the frame that ran out of stack
+          } catch ( StackOverflowError e ) {
+            // [helix] CWDI-644: logging the whole stack in each of a thousand frames filled the heap as well
+            throw new HopLoopTooDeepException( nr );
           } catch ( Throwable e ) {
             log.logError( Const.getStackTracker( e ) );
             throw new KettleException( BaseMessages.getString( PKG, "Job.Log.UnexpectedError", nextEntry.toString() ),
@@ -974,6 +979,25 @@ public class Job extends Thread implements VariableSpace, NamedParams, HasLogCha
     }
 
     return res;
+  }
+
+  /**
+   * [helix] CWDI-644: a loop drawn with a hop back ran out of stack. Thrown once, without the thousand-frame cause, and
+   * passed up without being logged again by every frame on the way.
+   */
+  static final class HopLoopTooDeepException extends KettleException {
+    private static final long serialVersionUID = 1L;
+
+    HopLoopTooDeepException( int depth ) {
+      super( "The job ran out of stack after " + depth + " job entries ran one after another through hops. A loop drawn "
+        + "with a hop back to an earlier entry is nested a level deeper on each pass. Loop with the Start entry's "
+        + "Repeat option or a Job or Transformation Executor step instead." );
+    }
+
+    @Override
+    public synchronized Throwable fillInStackTrace() {
+      return this; // the stack is what ran out
+    }
   }
 
   /** [helix] CWDI-644: whether this run has warned about a deep hop loop already. */

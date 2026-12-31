@@ -224,6 +224,28 @@ public class HopLoopMemoryTest {
     assertEquals( 1, warnings );
   }
 
+  /**
+   * Live: after ~1,000 passes the job thread ran out of stack, and each of the ~2,000 frames logged the whole
+   * StackOverflowError on the way up, which then filled the heap too. Now the job fails once, with a clear message.
+   */
+  @Test
+  public void aHopLoopThatRunsOutOfStackFailsOnceWithAClearMessage() throws Exception {
+    Pass pass = new Pass();
+    pass.stopAfter = Integer.MAX_VALUE;
+    pass.linesPerPass = 0;
+    Job job = loop( pass );
+    Thread runner = new Thread( null, job::run, "small stack", 256 * 1024 );
+    runner.start();
+    runner.join( 120_000 );
+    assertFalse( runner.isAlive() );
+    assertTrue( job.getResult() == null || job.getResult().getNrErrors() > 0 || !job.getResult().getResult() );
+    String log = KettleLogStore.getAppender().getBuffer( job.getLogChannelId(), false ).toString();
+    // Job.run logs it once: its message, then the exception (which says the same)
+    int said = log.split( "ran out of stack after", -1 ).length - 1;
+    assertTrue( "said " + said + " times", said >= 1 && said <= 2 );
+    assertFalse( log.contains( "StackOverflowError" ) );
+  }
+
   @Test
   public void noWarningForAShortLoop() throws Exception {
     Pass pass = new Pass();
