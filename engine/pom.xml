@@ -56,7 +56,7 @@
     <jdom2.version>2.0.6.1</jdom2.version>
     <saxon.version>9.1.0.8</saxon.version>
     <saxon-dom.version>9.1.0.8</saxon-dom.version>
-    <snmp4j.version>1.9.3d</snmp4j.version>
+    <snmp4j.version>1.10.1</snmp4j.version>
     <syslog4j.version>0.9.46</syslog4j.version>
     <trilead-ssh2.version>build213</trilead-ssh2.version>
     <olap4j.version>1.2.0</olap4j.version>
