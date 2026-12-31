@@ -220,6 +220,29 @@ public class EndedRunsTest {
     assertEquals( 0, files( tmp.getRoot().toPath() ) );
   }
 
+  /**
+   * Live: a worker with four slots ended 1,000 short runs in two minutes. Moved one at a time, the sweep fell behind and
+   * the buffer let go of 754 runs' lines before they were copied. Many runs ended together are moved in one pass now.
+   */
+  @Test
+  public void manyRunsEndedTogetherAreAllMovedWhole() {
+    EndedRuns store = store( 1L << 30 );
+    String neighbour = run( "neighbour", 10 );
+    List<String> ids = new ArrayList<>();
+    for ( int i = 0; i < EndedRuns.BATCH + 50; i++ ) {
+      String id = run( "many-" + i, 6 );
+      ids.add( id );
+      ended.add( ended( "m" + i, id, clock.get() ) );
+    }
+    clock.addAndGet( EndedRuns.SETTLE_MS );
+    store.sweep( carte, false );
+    for ( int i = 0; i < ids.size(); i++ ) {
+      assertEquals( "run " + i, 6, store.file( "trans", "m" + i ).lines() );
+      assertEquals( 0, linesInBuffer( ids.get( i ) ) );
+    }
+    assertEquals( 10, linesInBuffer( neighbour ) );
+  }
+
   @Test
   public void releasingNowWaitsNeitherForTheSettleNorTheGraceTime() {
     EndedRuns store = store( 1L << 30 );

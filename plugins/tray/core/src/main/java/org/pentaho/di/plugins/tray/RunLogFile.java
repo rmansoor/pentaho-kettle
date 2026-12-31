@@ -14,9 +14,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Date;
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
-import java.util.Set;
+import java.util.List;
+import java.util.Map;
 
 import org.pentaho.di.core.logging.BufferLine;
 import org.pentaho.di.core.logging.KettleLoggingEvent;
@@ -60,53 +62,120 @@ final class RunLogFile {
     this.writtenAt = writtenAt;
   }
 
+  /** One run whose log is to be written: its file name, its channel, and when that channel was made (or null). */
+  record Target( String name, String channelId, Date since ) {
+  }
+
   /**
-   * Copies the lines of a run (its channel and every channel below it) into {@code <folder>/<name>.log}.
+   * Copies the lines of one run (its channel and every channel below it) into {@code <folder>/<name>.log}.
    *
    * @param since when the run's channel was made, or null; tells whether its first lines had gone already
    */
-  @SuppressWarnings( "deprecation" ) // the iterator is the only way to read lines with their numbers
   static RunLogFile write( Path folder, String name, LoggingBuffer buffer, String channelId, Date since, long now )
     throws IOException {
-    Set<String> channels = new HashSet<>( LoggingRegistry.getInstance().getLogChannelChildren( channelId ) );
-    Path text = folder.resolve( name + ".log" );
-    Path index = folder.resolve( name + ".idx" );
+    RunLogFile file = writeAll( folder, buffer, List.of( new Target( name, channelId, since ) ), now ).get( 0 );
+    if ( file == null ) {
+      throw new IOException( "couldn't write " + name );
+    }
+    return file;
+  }
+
+  /**
+   * Copies the lines of several runs, each into its own file, in one pass over the buffer: a busy worker ends many runs
+   * between two looks, and a pass for each would let the oldest lines leave the buffer before they are copied.
+   *
+   * @return for each target, in order, its file, or null when it couldn't be written (nothing of it is left on disk)
+   */
+  @SuppressWarnings( "deprecation" ) // the iterator is the only way to read lines with their numbers
+  static List<RunLogFile> writeAll( Path folder, LoggingBuffer buffer, List<Target> targets, long now ) {
+    int n = targets.size();
+    Map<String, Integer> owner = new HashMap<>();
+    Path[] texts = new Path[ n ];
+    Path[] indexes = new Path[ n ];
+    OutputStream[] outs = new OutputStream[ n ];
+    DataOutputStream[] idxs = new DataOutputStream[ n ];
+    long[] offsets = new long[ n ];
+    int[] counts = new int[ n ];
+    boolean[] broken = new boolean[ n ];
+    for ( int t = 0; t < n; t++ ) {
+      Target target = targets.get( t );
+      for ( String id : LoggingRegistry.getInstance().getLogChannelChildren( target.channelId() ) ) {
+        owner.putIfAbsent( id, t );
+      }
+      texts[ t ] = folder.resolve( target.name() + ".log" );
+      indexes[ t ] = folder.resolve( target.name() + ".idx" );
+      try {
+        outs[ t ] = new BufferedOutputStream( create( texts[ t ] ), 16 * 1024 );
+        idxs[ t ] = new DataOutputStream( new BufferedOutputStream( create( indexes[ t ] ), 4 * 1024 ) );
+      } catch ( IOException | RuntimeException e ) {
+        broken[ t ] = true;
+      }
+    }
     int last = buffer.getLastBufferLineNr();
     int first = 0;
     long firstAt = 0;
-    int count = 0;
-    long offset = 0;
-    try ( OutputStream out = new BufferedOutputStream( create( text ), 64 * 1024 );
-          DataOutputStream idx = new DataOutputStream( new BufferedOutputStream( create( index ), 16 * 1024 ) ) ) {
-      Iterator<BufferLine> lines = buffer.getBufferIterator();
-      while ( lines.hasNext() ) {
-        BufferLine line = lines.next();
-        if ( first == 0 ) {
-          first = line.getNr();
-          firstAt = line.getEvent().getTimeStamp();
-        }
-        if ( line.getNr() > last ) {
-          break;
-        }
-        KettleLoggingEvent event = line.getEvent();
-        if ( !( event.getMessage() instanceof LogMessageInterface m ) || !channels.contains( m.getLogChannelId() ) ) {
-          continue;
-        }
-        byte[] bytes = ( buffer.getLayout().format( event ) + "\n" ).getBytes( StandardCharsets.UTF_8 );
-        idx.writeInt( line.getNr() );
-        idx.writeLong( offset );
-        out.write( bytes );
-        offset += bytes.length;
-        count++;
+    Iterator<BufferLine> lines = buffer.getBufferIterator();
+    while ( lines.hasNext() ) {
+      BufferLine line = lines.next();
+      if ( first == 0 ) {
+        first = line.getNr();
+        firstAt = line.getEvent().getTimeStamp();
       }
-    } catch ( IOException | RuntimeException e ) {
-      Files.deleteIfExists( text );
-      Files.deleteIfExists( index );
-      throw e;
+      if ( line.getNr() > last ) {
+        break;
+      }
+      KettleLoggingEvent event = line.getEvent();
+      Integer t = event.getMessage() instanceof LogMessageInterface m ? owner.get( m.getLogChannelId() ) : null;
+      if ( t == null || broken[ t ] ) {
+        continue;
+      }
+      try {
+        byte[] bytes = ( buffer.getLayout().format( event ) + "\n" ).getBytes( StandardCharsets.UTF_8 );
+        idxs[ t ].writeInt( line.getNr() );
+        idxs[ t ].writeLong( offsets[ t ] );
+        outs[ t ].write( bytes );
+        offsets[ t ] += bytes.length;
+        counts[ t ]++;
+      } catch ( IOException | RuntimeException e ) {
+        broken[ t ] = true;
+      }
     }
-    // As RunLogReader: the buffer still reaches back to before the run when its oldest line is older than the run.
-    boolean complete = first != 0 && ( first == 1 || since != null && firstAt < since.getTime() );
-    return new RunLogFile( text, index, first, last, !complete, count, offset, now );
+    List<RunLogFile> files = new ArrayList<>( n );
+    for ( int t = 0; t < n; t++ ) {
+      broken[ t ] |= !close( outs[ t ] ) | !close( idxs[ t ] );
+      if ( broken[ t ] ) {
+        delete( texts[ t ], indexes[ t ] );
+        files.add( null );
+        continue;
+      }
+      // As RunLogReader: the buffer still reaches back to before the run when its oldest line is older than the run.
+      Date since = targets.get( t ).since();
+      boolean complete = first != 0 && ( first == 1 || since != null && firstAt < since.getTime() );
+      files.add( new RunLogFile( texts[ t ], indexes[ t ], first, last, !complete, counts[ t ], offsets[ t ], now ) );
+    }
+    return files;
+  }
+
+  private static boolean close( java.io.Closeable c ) {
+    if ( c == null ) {
+      return false;
+    }
+    try {
+      c.close();
+      return true;
+    } catch ( IOException e ) {
+      return false;
+    }
+  }
+
+  private static void delete( Path... files ) {
+    for ( Path f : files ) {
+      try {
+        Files.deleteIfExists( f );
+      } catch ( IOException e ) {
+        // the start-up clean-up takes it
+      }
+    }
   }
 
   /** A new file for this worker's user only; one left over from before is replaced. */
@@ -239,11 +308,6 @@ final class RunLogFile {
   }
 
   void delete() {
-    try {
-      Files.deleteIfExists( text );
-      Files.deleteIfExists( index );
-    } catch ( IOException e ) {
-      // the start-up clean-up takes it
-    }
+    delete( text, index );
   }
 }

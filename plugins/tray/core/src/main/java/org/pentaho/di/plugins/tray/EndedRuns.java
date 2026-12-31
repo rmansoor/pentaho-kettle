@@ -32,6 +32,7 @@ import org.pentaho.di.core.logging.LogChannelInterface;
 import org.pentaho.di.core.logging.LoggingBuffer;
 import org.pentaho.di.core.logging.LoggingObjectInterface;
 import org.pentaho.di.core.logging.LoggingRegistry;
+import org.pentaho.di.core.logging.MetricsRegistry;
 import org.pentaho.di.job.Job;
 import org.pentaho.di.trans.Trans;
 import org.pentaho.di.www.CarteObjectEntry;
@@ -65,8 +66,10 @@ final class EndedRuns {
   /** The folder below the Kettle home; one folder in it per worker, as several Cartes can share a Kettle home. */
   static final String FOLDER = "tray-run-logs";
   /** How long after its end a run is left alone: its finish listeners (a log table, Tray's end) read the buffer. */
-  static final long SETTLE_MS = 10_000;
-  static final long PERIOD_MS = 10_000;
+  static final long SETTLE_MS = 5_000;
+  static final long PERIOD_MS = 5_000;
+  /** The most runs whose logs are written in one pass over the buffer (each has two files open meanwhile). */
+  static final int BATCH = 200;
 
   /** One run Carte holds that has ended. */
   record Ended( String kind, String carteId, String channelId, Date since, Instant endedAt, Runnable beforeRelease,
@@ -251,19 +254,29 @@ final class EndedRuns {
     int removed = 0;
     try {
       long at = clock.getAsLong();
+      List<Ended> runs = carte.ended();
       List<String> stillThere = new ArrayList<>();
-      for ( Ended e : carte.ended() ) {
+      List<Ended> due = new ArrayList<>();
+      Map<String, Long> ends = new HashMap<>();
+      for ( Ended e : runs ) {
         String key = key( e.kind(), e.carteId() );
         stillThere.add( key );
         long ended = endedAt( key, e, at );
+        ends.put( key, ended );
+        if ( ( now || at - ended >= SETTLE_MS ) && !alreadyMoved( key, ended ) && !hasFailed( key ) ) {
+          due.add( e );
+        }
+      }
+      for ( int from = 0; from < due.size(); from += BATCH ) {
+        moveLogs( due.subList( from, Math.min( due.size(), from + BATCH ) ), ends, at );
+      }
+      for ( Ended e : runs ) {
+        String key = key( e.kind(), e.carteId() );
+        long ended = ends.get( key );
         if ( !now && at - ended < SETTLE_MS ) {
           continue;
         }
-        boolean inFile = alreadyMoved( key, ended );
-        if ( !inFile && !hasFailed( key ) ) {
-          inFile = moveLog( key, e, ended, at );
-        }
-        if ( !inFile ) {
+        if ( !alreadyMoved( key, ended ) ) {
           if ( now ) {
             // the log couldn't be kept: the run goes anyway, as Carte's purge would take it
             e.remove().run();
@@ -316,36 +329,64 @@ final class EndedRuns {
     return failed.containsKey( key );
   }
 
-  /** Writes the run's log to its file, then takes its lines out of the buffer. False when that couldn't be done. */
-  private boolean moveLog( String key, Ended e, long ended, long at ) {
-    try {
-      e.beforeRelease().run();
-    } catch ( RuntimeException | LinkageError ignored ) {
-      // what is said of the run's errors is read from the buffer once more if needed, and found empty
+  /**
+   * Writes the runs' logs to their files in one pass over the buffer, then takes their lines out of the buffer in one
+   * more pass, and their entries out of the registry. A run whose file couldn't be written keeps its lines.
+   */
+  private void moveLogs( List<Ended> batch, Map<String, Long> ends, long at ) {
+    for ( Ended e : batch ) {
+      try {
+        e.beforeRelease().run();
+      } catch ( RuntimeException | LinkageError ignored ) {
+        // what is said of the run's errors is read from the buffer once more if needed, and found empty
+      }
+    }
+    List<RunLogFile.Target> targets = new ArrayList<>( batch.size() );
+    for ( Ended e : batch ) {
+      targets.add( new RunLogFile.Target( name( key( e.kind(), e.carteId() ) ), e.channelId(), e.since() ) );
     }
     TURNS.writeLock().lock();
     try {
-      RunLogFile file;
-      try {
-        file = RunLogFile.write( folder, name( key ), buffer, e.channelId(), e.since(), at );
-      } catch ( IOException | RuntimeException ex ) {
+      List<RunLogFile> written = RunLogFile.writeAll( folder, buffer, targets, at );
+      java.util.Set<String> channels = new java.util.HashSet<>();
+      List<String> roots = new ArrayList<>();
+      int lines = 0;
+      for ( int i = 0; i < batch.size(); i++ ) {
+        Ended e = batch.get( i );
+        String key = key( e.kind(), e.carteId() );
+        RunLogFile file = written.get( i );
         synchronized ( this ) {
-          failed.put( key, Boolean.TRUE );
+          if ( file == null ) {
+            failed.put( key, Boolean.TRUE );
+          } else {
+            files.put( key, file );
+            moved.put( key, ends.get( key ) );
+            bytes += file.bytes();
+          }
         }
-        log.logError( "Couldn't write the log of run " + e.carteId() + " to a file; it stays in Kettle's log buffer: "
-          + ex.getClass().getSimpleName() );
-        return false;
+        if ( file == null ) {
+          log.logError( "Couldn't write the log of run " + e.carteId() + " to a file; it stays in Kettle's log buffer" );
+          continue;
+        }
+        lines += file.lines();
+        channels.addAll( LoggingRegistry.getInstance().getLogChannelChildren( e.channelId() ) );
+        roots.add( e.channelId() );
       }
-      synchronized ( this ) {
-        files.put( key, file );
-        moved.put( key, ended );
-        bytes += file.bytes();
+      try {
+        buffer.removeChannelsFromBuffer( channels );
+      } catch ( NoSuchMethodError olderKettle ) {
+        channels.forEach( buffer::removeChannelFromBuffer ); // a Kettle core before CWDI-645: one pass per channel
       }
-      KettleLogStore.discardLines( e.channelId(), false );
-      if ( log.isDetailed() ) {
-        log.logDetailed( "The log of " + e.kind() + " " + e.carteId() + " (" + file.lines() + " lines) moved to a file" );
+      for ( String id : channels ) {
+        MetricsRegistry.getInstance().getSnapshotLists().remove( id );
+        MetricsRegistry.getInstance().getSnapshotMaps().remove( id );
       }
-      return true;
+      for ( String root : roots ) {
+        LoggingRegistry.getInstance().removeIncludingChildren( root );
+      }
+      if ( log.isDetailed() && !roots.isEmpty() ) {
+        log.logDetailed( "The logs of " + roots.size() + " ended run(s), " + lines + " lines, moved to files" );
+      }
     } finally {
       TURNS.writeLock().unlock();
     }
