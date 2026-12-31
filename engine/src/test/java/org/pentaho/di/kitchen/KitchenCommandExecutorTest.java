@@ -27,6 +27,7 @@ import org.pentaho.di.core.bowl.DefaultBowl;
 import org.pentaho.di.core.Result;
 import org.pentaho.di.core.exception.KettleXMLException;
 import org.pentaho.di.core.extension.ExtensionPointInterface;
+import org.pentaho.di.core.extension.ExtensionPointMap;
 import org.pentaho.di.core.extension.ExtensionPointPluginType;
 import org.pentaho.di.core.extension.KettleExtensionPoint;
 import org.pentaho.di.core.KettleEnvironment;
@@ -83,8 +84,16 @@ public class KitchenCommandExecutorTest {
     doCallRealMethod().when( mockedKitchenCommandExecutor).getReturnCode();
   }
 
+  /** The mock extension point a test registered, removed again after it (CWDI-638). */
+  private PluginInterface registeredExtensionPoint;
+
   @After
-  public void tearDown() {
+  public void tearDown() throws Exception {
+    if ( registeredExtensionPoint != null ) {
+      PluginRegistry.getInstance().removePlugin( ExtensionPointPluginType.class, registeredExtensionPoint );
+      ExtensionPointMap.getInstance().reInitialize();
+      registeredExtensionPoint = null;
+    }
     mockedKitchenCommandExecutor = null;
     result = null;
     logChannelInterface = null;
@@ -159,6 +168,10 @@ public class KitchenCommandExecutorTest {
 
     PluginRegistry.addPluginType( ExtensionPointPluginType.getInstance() );
     PluginRegistry.getInstance().registerPlugin( ExtensionPointPluginType.class, pluginInterface );
+    registeredExtensionPoint = pluginInterface;
+    // CWDI-638: a test that ran KettleClientEnvironment.reset() earlier in this JVM cleared the registry's listeners,
+    // ExtensionPointMap's among them, so the registration above may not have reached it: read the registry again
+    ExtensionPointMap.getInstance().reInitialize();
 
     String fullPath = getClass().getResource( "brokenjob.kjb" ).getPath();
     Params params = mock( Params.class );

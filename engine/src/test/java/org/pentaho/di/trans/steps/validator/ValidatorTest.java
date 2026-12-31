@@ -135,10 +135,10 @@ public class ValidatorTest {
     Assert.assertEquals( ValueMetaInterface.TYPE_STRING, metaString.getType() );
     KettleValidatorException validatorException = validator.assertNumeric( metaString, "qwerty", validation );
     assertNotNull( "General strings are not allowed", validatorException );
-    // Since the plugin registry is not loaded with the value meta plugins for this unit test,
-    // the meta type is going to be "-" in the message instead of String
+    // The type's name is "-" until the value meta plugins are registered, and "String" once another test in this JVM
+    // has registered them (CWDI-638): the message names it as the value meta itself does at this moment
     Assert.assertTrue( validatorException.getMessage().contains( BaseMessages.getString( Validator.class, "Validator.Exception.NonNumericDataNotAllowed",
-      "string", "-", "qwerty" ) ) );
+      "string", metaString.toStringMeta(), "qwerty" ) ) );
   }
 
   @Test
