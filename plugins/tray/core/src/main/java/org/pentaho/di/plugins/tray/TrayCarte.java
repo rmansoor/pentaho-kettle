@@ -51,6 +51,8 @@ public final class TrayCarte {
         trayConfig, slaveServer, CarteSingleton.getInstance().getTransformationMap(),
         CarteSingleton.getInstance().getJobMap() ), TrayWorkerIdStore.inKettleHome(), System::exit );
     if ( running() != null ) {
+      // CWDI-642: a worker configured only by Carte's file gets its logging limits now
+      TrayLoggingDefaults.ensure( log, config, System.getenv() );
       // CWDI-444: one run can't take its neighbours down by filling the heap
       MemoryGuard.start( log, System.getenv( MemoryGuard.PERCENT_SETTING ),
         System.getenv( MemoryGuard.DEFAULT_LIMIT_SETTING ), System.getenv( MemoryGuard.PERIOD_SETTING ),
