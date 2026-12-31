@@ -108,6 +108,8 @@
     <!-- the reporting engine core rebuilt locally against POI 5 and OpenPDF; the other reporting jars stay
          ${pentaho-reporting.version} -->
     <classic-core.version>${pentaho-reporting.version}</classic-core.version>
+    <!-- CWDI-639: rsyntaxtextarea 1.4.0 (LGPL 2.1 in every file) replaces classic-core's 1.3.2 (four GPL-header files) -->
+    <rsyntaxtextarea.version>1.4.0</rsyntaxtextarea.version>
     <pentaho-reporting.version>${local-jdk21.version}</pentaho-reporting.version>
     <!-- CVE-2025-46392: lineage opens its TinkerGraph without commons-configuration, which is no longer shipped;
          pentaho-metaverse api and plugin rebuilt locally on commons-lang3 -->
@@ -509,6 +511,11 @@
             <artifactId>poi-ooxml-schemas</artifactId>
           </exclusion>
         </exclusions>
+      </dependency>
+      <dependency>
+        <groupId>com.fifesoft</groupId>
+        <artifactId>rsyntaxtextarea</artifactId>
+        <version>${rsyntaxtextarea.version}</version>
       </dependency>
       <!-- core plugins (Groovy script step) and reporting plugins -->
       <dependency>
