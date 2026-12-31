@@ -25,7 +25,7 @@
   <properties>
     <maven-surefire-plugin.reuseForks>true</maven-surefire-plugin.reuseForks>
     <!-- these tests install and remove licenses themselves -->
-    <pdi.test.license.argLine></pdi.test.license.argLine>
+    <pdi.test.license.argLine>${pdi.test.license.key.argLine}</pdi.test.license.argLine>
   </properties>
 
 </project>

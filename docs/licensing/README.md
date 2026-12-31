@@ -283,17 +283,28 @@ The approver is recorded as *Auto-approval* in the activity log and on the reque
 The portal's `README.md` lists every API call and setting; `deploy/README.md` puts it on one VM (Oracle Cloud,
 AWS or Azure) with HTTPS, Keycloak or Entra External ID, email and nightly backups.
 
-## ⚠️ Before any customer-facing build
+## The embedded key, and testing with the development key
 
-The embedded public key (`license/src/main/resources/.../helix-license-public-key.der`) is a **development
-placeholder**; its private half is committed under `license/src/test/resources` for tests. Anyone with this
-repository can issue licenses for it. Before shipping:
-1. Generate the real key pair (EC P-256) where the private key will live, and never commit the private half.
-2. Replace `helix-license-public-key.der` with the real public key (X.509 DER).
-3. The development activations stop working: Kettle's unit tests (`pdi.test.license.argLine` in the root pom)
-   and the QA kit (`qa/cve-remediation/license/`) need a test-only arrangement then, for example unit tests
-   verifying against the development key through `LicenseVerifier(PublicKey)`, and a QA activation issued with
-   the real key kept outside the repository (`PDI_QA_LICENSE`).
+`license/src/main/resources/.../helix-license-public-key.der` is the **production license public key** (CWDI-615):
+X.509 DER, SHA-256 `1d29ff2ad69b76631f36055228fa9bd24f78461e523b74a9340692ac5666cbc0`, read with `aws kms get-public-key`
+from the key CrossWalk Data's licensing service signs with. Its private half never leaves AWS KMS. A shipped PDI
+trusts this key and no other: there is no setting that names another key.
+
+The **development key pair** still exists for tests and for playing the licensing service locally. Its private half is
+committed under `license/src/test/resources` (`dev-private-key.der`); its public half is in
+`license/src/test/dev-key/org/pentaho/di/license/helix-license-public-key.der`. Licenses signed with it are refused by
+a shipped PDI. In tests it is read first, because the surefire argLine puts `license/src/test/dev-key` on the JVM's
+boot class path (`pdi.test.license.key.argLine` in the root pom, which `pdi.test.license.argLine` includes), so every
+test that starts the Kettle environment keeps working with the unbound activation `dev-unbound.helixact`. To run one
+of those tests from an IDE, add `-Xbootclasspath/a:<repo>/license/src/test/dev-key` and
+`-Dhelix.license.file=<repo>/license/src/test/resources/org/pentaho/di/license/dev-unbound.helixact` to its VM options.
+`ProductionKeyTest` pins the embedded key's checksum, and fails if the arrangement is lost.
+
+`license-issuer/dev-license.sh` signs with the development key and verifies with its public half
+(`--public-key`), so it works with any build.
+
+To try a development-signed license in a built PDI (not shipped, not a setting): start the JVM with
+`-Xbootclasspath/a:<repo>/license/src/test/dev-key`, for example through `JAVA_TOOL_OPTIONS`.
 
 ## Limits
 

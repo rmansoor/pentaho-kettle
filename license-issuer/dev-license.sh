@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# For testing only: plays Hitachi Vantara with the DEVELOPMENT signing key (accepted only while PDI embeds it).
+# For testing only: plays CrossWalk Data with the DEVELOPMENT signing key. A PDI build accepts these licenses only when the
+# development public key is put in front of the embedded one (see docs/licensing/README.md, "Testing").
 #   ./dev-license.sh key [name] [term]    print a new license key, as a customer would receive it (term: 1y, 2y,
 #                                         ..., perpetual; default 1y)
 #   ./dev-license.sh renew <key> [term]   renew a license key: prints the new key and an activation code per machine
@@ -15,7 +16,10 @@ if [[ -n "${JAVA_HOME:-}" ]]; then JAVA="$JAVA_HOME/bin/java"
 elif [[ -x /usr/libexec/java_home ]]; then JAVA="$(/usr/libexec/java_home -v 17+)/bin/java"
 else JAVA=java; fi
 LEDGER="$HOME/.pdi-license-dev/ledger.tsv"
-issuer() { "$JAVA" -cp "$CP" org.pentaho.di.license.issuer.LicenseIssuer "$@"; }
+# kettle-license embeds the production public key: this tool signs with the development key, so it verifies with the
+# development public key too
+PUB="$HERE/../license/src/test/dev-key/org/pentaho/di/license/helix-license-public-key.der"
+issuer() { "$JAVA" -cp "$CP" org.pentaho.di.license.issuer.LicenseIssuer "$@" --public-key "$PUB"; }
 case "${1:-}" in
   key)    issuer issue --private-key "$KEY" --ledger "$LEDGER" --customer "${2:-Test customer}" --term "${3:-1y}" ;;
   renew)  [[ $# -ge 2 ]] || { echo "usage: $0 renew <license key | file> [term]" >&2; exit 2; }

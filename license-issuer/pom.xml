@@ -23,7 +23,7 @@
   </parent>
 
   <properties>
-    <pdi.test.license.argLine></pdi.test.license.argLine>
+    <pdi.test.license.argLine>${pdi.test.license.key.argLine}</pdi.test.license.argLine>
   </properties>
 
   <dependencies>
