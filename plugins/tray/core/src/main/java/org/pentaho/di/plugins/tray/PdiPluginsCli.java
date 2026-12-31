@@ -15,6 +15,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.pentaho.di.core.Const;
@@ -29,6 +31,17 @@ import org.pentaho.di.core.util.Utils;
 class PdiPluginsCli {
 
   static final String MAIN = "org.pentaho.helix.plugins.cli.Main";
+  /**
+   * CWDI-636: where the command line's jars are, when the worker isn't a PDI with {@code lib/}: the worker bundled with
+   * the server runs from the server's libraries. Entries as on a class path ({@code dir/*} or jar files), separated by
+   * the path separator.
+   */
+  static final String CLASSPATH_ENV = "TRAY_PLUGIN_SYNC_CLASSPATH";
+  /**
+   * CWDI-636: the plugin folder this worker keeps in step, instead of {@code plugins/}. It must be one of Kettle's
+   * plugin base folders ({@code KETTLE_PLUGIN_BASE_FOLDERS}), or the staged changes would never be applied.
+   */
+  static final String FOLDER_ENV = "TRAY_PLUGIN_SYNC_FOLDER";
   static final long TIMEOUT_MS = TimeUnit.MINUTES.toMillis( 10 );
   private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -62,34 +75,128 @@ class PdiPluginsCli {
   }
 
   private final Path java;
-  private final Path lib;
+  /** Class path entries: {@code dir/*} or jar files. */
+  private final List<String> classpath;
   private final Path plugins;
+  /** Why plugin-sync is off although the command line is there; null when nothing is wrong. */
+  private final String problem;
 
   PdiPluginsCli( Path java, Path lib, Path plugins ) {
+    this( java, List.of( lib + File.separator + "*" ), plugins, null );
+  }
+
+  PdiPluginsCli( Path java, List<String> classpath, Path plugins, String problem ) {
     this.java = java;
-    this.lib = lib;
+    this.classpath = List.copyOf( classpath );
     this.plugins = plugins;
+    this.problem = problem;
   }
 
   /** The command line of the PDI this Carte runs from: DI_HOME, else the folder it was started in. */
   static PdiPluginsCli ofThisPdi() {
-    String home = Const.getDIHomeDirectory();
-    Path di = Paths.get( Utils.isEmpty( home ) ? System.getProperty( "user.dir" ) : home ).toAbsolutePath().normalize();
-    String exe = System.getProperty( "os.name", "" ).toLowerCase().startsWith( "windows" ) ? "java.exe" : "java";
-    return new PdiPluginsCli( Paths.get( System.getProperty( "java.home" ), "bin", exe ), di.resolve( "lib" ),
-      di.resolve( "plugins" ) );
+    return of( System.getenv(), baseFolders() );
   }
 
-  /** Whether this PDI ships the command line ({@code lib/helix-plugins-cli-*.jar}). */
+  /**
+   * Kettle's plugin base folders, read as StagedPluginChanges reads them. Not called from there: the worker bundled with
+   * the server runs the server's kettle-core, which may be older than this plugin.
+   */
+  static List<String> baseFolders() {
+    String paths = org.pentaho.di.core.util.EnvUtil.getSystemProperty( Const.PLUGIN_BASE_FOLDERS_PROP );
+    List<String> out = new ArrayList<>();
+    for ( String folder : ( paths == null ? Const.DEFAULT_PLUGIN_BASE_FOLDERS : paths ).split( "," ) ) {
+      if ( !folder.isBlank() ) {
+        out.add( folder.trim() );
+      }
+    }
+    return out;
+  }
+
+  /**
+   * As {@link #ofThisPdi()}, with {@link #CLASSPATH_ENV} and {@link #FOLDER_ENV} from {@code env} where set (CWDI-636);
+   * {@code baseFolders} are Kettle's plugin base folders.
+   */
+  static PdiPluginsCli of( Map<String, String> env, List<String> baseFolders ) {
+    String home = Const.getDIHomeDirectory();
+    Path di = Paths.get( Utils.isEmpty( home ) ? System.getProperty( "user.dir" ) : home ).toAbsolutePath().normalize();
+    String exe = System.getProperty( "os.name", "" ).toLowerCase( Locale.ROOT ).startsWith( "windows" ) ? "java.exe" : "java";
+    Path java = Paths.get( System.getProperty( "java.home" ), "bin", exe );
+    String cp = env.get( CLASSPATH_ENV );
+    List<String> classpath = new ArrayList<>();
+    if ( Utils.isEmpty( cp ) ) {
+      classpath.add( di.resolve( "lib" ) + File.separator + "*" );
+    } else {
+      for ( String entry : cp.split( File.pathSeparator ) ) {
+        if ( !entry.isBlank() ) {
+          classpath.add( entry.trim() );
+        }
+      }
+    }
+    String folder = env.get( FOLDER_ENV );
+    Path plugins = Utils.isEmpty( folder ) ? di.resolve( "plugins" ) : Paths.get( folder.trim() );
+    String problem = null;
+    if ( !Utils.isEmpty( folder ) ) {
+      if ( !plugins.isAbsolute() ) {
+        problem = FOLDER_ENV + " must be an absolute path: " + folder;
+      } else if ( !isBaseFolder( plugins, baseFolders ) ) {
+        problem = FOLDER_ENV + " (" + plugins + ") isn't one of Kettle's plugin base folders (KETTLE_PLUGIN_BASE_FOLDERS), so"
+          + " staged plugin changes would never be applied";
+      }
+    }
+    return new PdiPluginsCli( java, classpath, plugins.toAbsolutePath().normalize(), problem );
+  }
+
+  private static boolean isBaseFolder( Path folder, List<String> baseFolders ) {
+    Path f = folder.toAbsolutePath().normalize();
+    for ( String b : baseFolders ) {
+      try {
+        if ( Paths.get( b ).toAbsolutePath().normalize().equals( f ) ) {
+          return true;
+        }
+      } catch ( RuntimeException notAPath ) {
+        // a VFS URL or the like: not this folder
+      }
+    }
+    return false;
+  }
+
+  /** Why plugin-sync is off although asked for (a folder that isn't a plugin base folder); null when nothing is wrong. */
+  String problem() {
+    return problem;
+  }
+
+  /**
+   * Whether this worker has the command line ({@code helix-plugins-cli-*.jar} on its class path: by default PDI's
+   * {@code lib/}) and a plugin folder it can keep in step.
+   */
   boolean available() {
-    if ( !Files.isDirectory( lib ) ) {
+    if ( problem != null ) {
       return false;
     }
-    try ( Stream<Path> s = Files.list( lib ) ) {
-      return s.anyMatch( p -> p.getFileName().toString().startsWith( "helix-plugins-cli" ) );
-    } catch ( IOException e ) {
-      return false;
+    for ( String entry : classpath ) {
+      if ( entry.endsWith( "*" ) ) {
+        Path dir = Paths.get( entry.substring( 0, entry.length() - 1 ) );
+        if ( Files.isDirectory( dir ) ) {
+          try ( Stream<Path> s = Files.list( dir ) ) {
+            if ( s.anyMatch( p -> isCli( p.getFileName().toString() ) ) ) {
+              return true;
+            }
+          } catch ( IOException e ) {
+            // not readable: look further
+          }
+        }
+      } else {
+        Path jar = Paths.get( entry );
+        if ( Files.isRegularFile( jar ) && isCli( jar.getFileName().toString() ) ) {
+          return true;
+        }
+      }
     }
+    return false;
+  }
+
+  private static boolean isCli( String fileName ) {
+    return fileName.startsWith( "helix-plugins-cli" ) && fileName.endsWith( ".jar" );
   }
 
   Path plugins() {
@@ -100,7 +207,7 @@ class PdiPluginsCli {
     List<String> cmd = new ArrayList<>();
     cmd.add( java.toString() );
     cmd.add( "-cp" );
-    cmd.add( lib + File.separator + "*" );
+    cmd.add( String.join( File.pathSeparator, classpath ) );
     cmd.add( MAIN );
     cmd.add( "--pdi" );
     cmd.add( plugins.toString() );
