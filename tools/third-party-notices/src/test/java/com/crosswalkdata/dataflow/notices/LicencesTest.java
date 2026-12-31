@@ -83,7 +83,12 @@ public class LicencesTest {
     assertEquals( "Indiana-Extreme-Lab",
       Licences.normalize( "Indiana University Extreme! Lab Software License" ) );
     assertEquals( "HPND", Licences.normalize( "HPND (CUP Parser Generator licence)" ) );
-    for ( String id : List.of( "NCSA", "Plexus", "IPL-1.0", "CPL-1.0", "Jaxen", "Indiana-Extreme-Lab", "HPND" ) ) {
+    assertEquals( "W3C", Licences.normalize( "W3C License (http://www.w3.org/Consortium/Legal/)" ) );
+    assertEquals( "W3C", Licences.normalize(
+      "The W3C Software License (http://www.w3.org/Consortium/Legal/copyright-software-19980720)" ) );
+    assertEquals( "Apache-1.1", Licences.normalize( "The Apache Software License, Version 1.1" ) );
+    assertEquals( "Apache-2.0", Licences.normalize( "The Apache Software License, Version 2.0" ) );
+    for ( String id : List.of( "NCSA", "Plexus", "IPL-1.0", "CPL-1.0", "Jaxen", "Indiana-Extreme-Lab", "HPND", "W3C", "Apache-1.1" ) ) {
       assertTrue( id, Licences.allowed( List.of( id ) ) );
     }
   }
