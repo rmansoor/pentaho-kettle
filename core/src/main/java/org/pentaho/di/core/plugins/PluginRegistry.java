@@ -406,6 +406,17 @@ public class PluginRegistry {
     return loadClass( plugin, classType );
   }
 
+  /**
+   * The class loader of a plugin type's class: the parent of its plugins' class loaders, and the loader of its native
+   * plugins (CWBA-885). In a server that keeps kettle-engine in its Pipelines plugin, the step and job entry types
+   * (in kettle-engine) have that plugin's loader, and their plugins need it to see BaseStep and the rest of the engine.
+   * When everything is on one class path, as in Spoon, Pan and Kitchen, it is this registry's own loader, as before.
+   */
+  static ClassLoader typeLoader( Class<?> pluginType ) {
+    ClassLoader loader = pluginType == null ? null : pluginType.getClassLoader();
+    return loader != null ? loader : PluginRegistry.class.getClassLoader();
+  }
+
   private KettleURLClassLoader createClassLoader( PluginInterface plugin ) throws MalformedURLException,
     UnsupportedEncodingException {
     List<String> jarFiles = plugin.getLibraries();
@@ -414,7 +425,7 @@ public class PluginRegistry {
       File jarfile = new File( jarFiles.get( i ) );
       urls[i] = new URL( URLDecoder.decode( jarfile.toURI().toURL().toString(), "UTF-8" ) );
     }
-    ClassLoader classLoader = getClass().getClassLoader();
+    ClassLoader classLoader = typeLoader( plugin.getPluginType() );
     String[] patterns = parentClassloaderPatternMap.get( plugin );
     if ( patterns != null ) {
       return new KettleSelectiveParentFirstClassLoader( urls, classLoader, plugin.getDescription(), patterns );
@@ -510,7 +521,7 @@ public class PluginRegistry {
       try {
         Class<? extends T> cl;
         if ( plugin.isNativePlugin() ) {
-          cl = (Class<? extends T>) Class.forName( className );
+          cl = (Class<? extends T>) Class.forName( className, true, typeLoader( plugin.getPluginType() ) );
         } else {
           ClassLoader ucl = getClassLoader( plugin );
 
@@ -640,7 +651,7 @@ public class PluginRegistry {
         if ( annotationType != null ) {
           Class<? extends Annotation> annotationClass = annotationType.value();
 
-          Class<?> clazz = Class.forName( className );
+          Class<?> clazz = Class.forName( className, true, typeLoader( pluginType.getClass() ) );
           Annotation annotation = clazz.getAnnotation( annotationClass );
 
           if ( annotation != null ) {
@@ -843,7 +854,7 @@ public class PluginRegistry {
   public <T> T getClass( PluginInterface plugin, String className ) throws KettlePluginException {
     try {
       if ( plugin.isNativePlugin() ) {
-        return (T) Class.forName( className );
+        return (T) Class.forName( className, true, typeLoader( plugin.getPluginType() ) );
       } else if ( plugin instanceof ClassLoadingPluginInterface ) {
         ClassLoadingPluginInterface cpi = (ClassLoadingPluginInterface) plugin;
         ClassLoader cl = cpi.getClassLoader();
@@ -916,7 +927,7 @@ public class PluginRegistry {
 
     try {
       if ( plugin.isNativePlugin() ) {
-        return this.getClass().getClassLoader();
+        return typeLoader( plugin.getPluginType() );
       } else {
         URLClassLoader ucl;
 
