@@ -212,4 +212,67 @@ public class ThirdPartyNoticesTest {
     assertEquals( "override", info.source );
     assertEquals( List.of( "Apache-2.0" ), List.copyOf( info.licenceIds ) );
   }
+
+  @Test
+  public void classifierJarUsesThePomOfItsCoordinates() throws IOException {
+    Path repo = tmp.newFolder( "repo3" ).toPath();
+    Path dir = repo.resolve( "org/xmlresolver/xmlresolver/5.3.3" );
+    Files.createDirectories( dir );
+    Files.write( dir.resolve( "xmlresolver-5.3.3.pom" ),
+      utf8( "<project>" + licence( "Apache License version 2.0" ) + "</project>" ) );
+    // the data jar has coordinates in its pom.properties but no pom.xml, and there is no xmlresolver-5.3.3-data.pom
+    byte[] dataJar = zip( Map.of( "META-INF/maven/org.xmlresolver/xmlresolver/pom.properties",
+      utf8( "groupId=org.xmlresolver\nartifactId=xmlresolver\nversion=5.3.3\n" ), "org/xmlresolver/catalog.xml",
+      new byte[] { 1 } ) );
+
+    ThirdPartyNotices.JarInfo info =
+      new ThirdPartyNotices( repo, Map.of() ).scanJar( "lib/xmlresolver-5.3.3-data.jar", dataJar );
+    assertEquals( "pom", info.source );
+    assertEquals( List.of( "Apache-2.0" ), List.copyOf( info.licenceIds ) );
+  }
+
+  @Test
+  public void pathOverridesTellRenamedJarsApart() throws IOException {
+    byte[] bare = zip( Map.of( "org/eclipse/swt/Display.class", new byte[] { 4 } ) );
+    ThirdPartyNotices tool = new ThirdPartyNotices( null, Map.of(
+      "path:libswt/linux/x86/swt.jar", "Eclipse Public License - v 1.0",
+      "path:libswt/win64/swt.jar", "Eclipse Public License - v 2.0" ) );
+    assertEquals( List.of( "EPL-1.0" ),
+      List.copyOf( tool.scanJar( "data-integration/libswt/linux/x86/swt.jar", bare ).licenceIds ) );
+    assertEquals( List.of( "EPL-2.0" ),
+      List.copyOf( tool.scanJar( "data-integration/libswt/win64/swt.jar", bare ).licenceIds ) );
+    // a path that is not listed is not decided by the overrides: "win64_java8" doesn't end in "libswt/win64/swt.jar"
+    assertEquals( List.of( Licences.UNKNOWN ),
+      List.copyOf( tool.scanJar( "data-integration/libswt/win64_java8/swt.jar", bare ).licenceIds ) );
+  }
+
+  @Test
+  public void eclipseAboutFilesAreKept() throws IOException {
+    byte[] swt = zip( Map.of( "about.html", utf8( "<html>Eclipse Public License Version 1.0</html>" ),
+      "about_files/mpl-v20.txt", utf8( "Mozilla Public License Version 2.0" ), "org/eclipse/swt/Display.class",
+      new byte[] { 4 } ) );
+    ThirdPartyNotices.JarInfo info = new ThirdPartyNotices( null, Map.of() ).scanJar( "lib/swt.jar", swt );
+    assertTrue( info.licenceFiles.containsKey( "about.html" ) );
+    assertTrue( info.licenceFiles.containsKey( "about_files/mpl-v20.txt" ) );
+    assertTrue( ThirdPartyNotices.isLicenceFile( "about_files/lgpl-v21.txt" ) );
+    assertFalse( ThirdPartyNotices.isLicenceFile( "about_files/deeper/x.txt" ) );
+    assertFalse( ThirdPartyNotices.isLicenceFile( "org/about.html" ) );
+  }
+
+  @Test
+  public void classifierJarWithoutMetadataFindsTheArtifactPom() throws IOException {
+    Path repo = tmp.newFolder( "repo4" ).toPath();
+    Path dir = repo.resolve( "org/xmlresolver/xmlresolver/5.3.3" );
+    Files.createDirectories( dir );
+    Files.write( dir.resolve( "xmlresolver-5.3.3-data.jar" ), new byte[] { 0 } );
+    Files.write( dir.resolve( "xmlresolver-5.3.3.pom" ),
+      utf8( "<project>" + licence( "Apache License version 2.0" ) + "</project>" ) );
+    // the shipped data jar has only a manifest: no pom.properties, no pom.xml
+    byte[] dataJar = zip( Map.of( "META-INF/MANIFEST.MF", utf8( "Manifest-Version: 1.0\n" ) ) );
+
+    ThirdPartyNotices.JarInfo info =
+      new ThirdPartyNotices( repo, Map.of() ).scanJar( "lib/xmlresolver-5.3.3-data.jar", dataJar );
+    assertEquals( "org.xmlresolver:xmlresolver:5.3.3", info.coordinates() );
+    assertEquals( List.of( "Apache-2.0" ), List.copyOf( info.licenceIds ) );
+  }
 }
