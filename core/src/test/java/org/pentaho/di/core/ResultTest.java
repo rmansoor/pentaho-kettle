@@ -30,9 +30,9 @@ public class ResultTest {
   @Test
   public void testGetMaxCharCount_DefaultValue() {
     System.clearProperty("KETTLE_MAX_LOG_BUFFER_SIZE_MB");
-    // When no system property is set, should return -1 (unlimited)
-    int maxCharCount = result.getMaxCharCount();
-    assertEquals(-1, maxCharCount); // Default: unlimited (no system property set)
+    // [helix] CWDI-644: when no system property is set, the limit is 4 MB (it was -1, unlimited)
+    int maxCharCount = new Result().getMaxCharCount();
+    assertEquals(1048576, maxCharCount); // 4 MB = 1048576 chars (with UTF-8 maxBytesPerChar = 4.0)
   }
 
   @Test

@@ -654,6 +654,17 @@ public class Job extends Thread implements VariableSpace, NamedParams, HasLogCha
    */
   private Result execute( final int nr, Result prev_result, final JobEntryCopy jobEntryCopy, JobEntryCopy previous,
       String reason ) throws KettleException {
+    return execute( nr, prev_result, jobEntryCopy, previous, reason, false );
+  }
+
+  /**
+   * @param handOffLogText [helix] CWDI-644: true when {@code prev_result} is the result of the entry before, which waits
+   *                       for this call and won't read its log text again: once this entry has its own copy, the text
+   *                       is released there. Without that, a loop drawn with a hop back kept every pass's log text on
+   *                       the stack (each transformation entry clears its result, so each pass has its own text).
+   */
+  private Result execute( final int nr, Result prev_result, final JobEntryCopy jobEntryCopy, JobEntryCopy previous,
+      String reason, boolean handOffLogText ) throws KettleException {
     Result res = null;
 
     if ( isStopped() ) {
@@ -668,6 +679,11 @@ public class Job extends Thread implements VariableSpace, NamedParams, HasLogCha
     Result prevResult = null;
     if ( prev_result != null ) {
       prevResult = prev_result.clone();
+      if ( handOffLogText ) {
+        // the clone shares the text builder; the previous entry's result lets go of it
+        prev_result.releaseLogText();
+      }
+      warnOnDeepHopLoop( nr );
     } else {
       prevResult = new Result();
     }
@@ -759,6 +775,10 @@ public class Job extends Thread implements VariableSpace, NamedParams, HasLogCha
               Const.KETTLE_SKIP_JOB_LOGGING_DEFAULT ) ) ) {
         newResult.appendLogText( logTextBuffer.toString() );
       }
+      logTextBuffer = null; // [helix] CWDI-644: not kept on the stack while the next entries run
+
+      // [helix] CWDI-644: a cap on the result rows passed on
+      checkResultRows( newResult, cloneJei );
 
       // Save this result as well...
       //
@@ -798,7 +818,21 @@ public class Job extends Thread implements VariableSpace, NamedParams, HasLogCha
     // Launch only those where the hop indicates true or false
     //
     int nrNext = jobMeta.findNrNextJobEntries( jobEntryCopy );
+    // [helix] CWDI-644: the last next entry that will run after this one, one after another: it gets this entry's log
+    // text handed off (earlier ones get a copy that shares it, as before)
+    int lastSequential = -1;
+    if ( !jobEntryCopy.isLaunchingInParallel() ) {
+      for ( int i = 0; i < nrNext; i++ ) {
+        JobEntryCopy candidate = jobMeta.findNextJobEntry( jobEntryCopy, i );
+        JobHopMeta hop = jobMeta.findJobHop( jobEntryCopy, candidate );
+        if ( hop.isUnconditional() || ( jobEntryCopy.evaluates() && ( !( hop.getEvaluation() ^ newResult
+            .getResult() ) ) ) ) {
+          lastSequential = i;
+        }
+      }
+    }
     for ( int i = 0; i < nrNext && !isStopped(); i++ ) {
+      final boolean handOff = i == lastSequential;
       // The next entry is...
       final JobEntryCopy nextEntry = jobMeta.findNextJobEntry( jobEntryCopy, i );
 
@@ -869,7 +903,7 @@ public class Job extends Thread implements VariableSpace, NamedParams, HasLogCha
           try {
             // Same as before: blocks until it's done
             //
-            res = execute( nr + 1, newResult, nextEntry, jobEntryCopy, nextComment );
+            res = execute( nr + 1, newResult, nextEntry, jobEntryCopy, nextComment, handOff );
           } catch ( Throwable e ) {
             log.logError( Const.getStackTracker( e ) );
             throw new KettleException( BaseMessages.getString( PKG, "Job.Log.UnexpectedError", nextEntry.toString() ),
@@ -940,6 +974,43 @@ public class Job extends Thread implements VariableSpace, NamedParams, HasLogCha
     }
 
     return res;
+  }
+
+  /** [helix] CWDI-644: whether this run has warned about a deep hop loop already. */
+  private volatile boolean hopLoopWarned;
+
+  /** [helix] CWDI-644: one warning per run when entries run this deep through hops (a loop drawn with a hop back). */
+  private void warnOnDeepHopLoop( int depth ) {
+    if ( hopLoopWarned ) {
+      return;
+    }
+    int limit = Const.toInt( EnvUtil.getSystemProperty( Const.KETTLE_HOP_LOOP_WARNING_DEPTH ), 1000 );
+    if ( limit > 0 && depth >= limit ) {
+      hopLoopWarned = true;
+      log.logBasic( "Warning: " + depth + " job entries have run one after another through hops in this job. A loop "
+        + "drawn with a hop back to an earlier entry keeps every pass in memory until the loop ends, and can run out "
+        + "of memory or stack. Loop with the Start entry's Repeat option or a Job or Transformation Executor step "
+        + "instead (" + Const.KETTLE_HOP_LOOP_WARNING_DEPTH + "=" + limit + ")." );
+    }
+  }
+
+  /** [helix] CWDI-644: fails the entry's result when it passes on more rows than KETTLE_MAX_RESULT_ROWS allows. */
+  static boolean checkResultRows( Result result, JobEntryInterface entry, LogChannelInterface log ) {
+    int max = Const.toInt( EnvUtil.getSystemProperty( Const.KETTLE_MAX_RESULT_ROWS ), 0 );
+    List<RowMetaAndData> rows = result.getRows();
+    if ( max <= 0 || rows == null || rows.size() <= max ) {
+      return true;
+    }
+    log.logError( "Job entry [" + entry.getName() + "] passes on " + rows.size() + " result rows, more than "
+      + Const.KETTLE_MAX_RESULT_ROWS + "=" + max + " allows. Raise " + Const.KETTLE_MAX_RESULT_ROWS
+      + ", or pass fewer rows (for example with a Transformation Executor step)." );
+    result.setResult( false );
+    result.setNrErrors( result.getNrErrors() + 1 );
+    return false;
+  }
+
+  private void checkResultRows( Result result, JobEntryInterface entry ) {
+    checkResultRows( result, entry, entry.getLogChannel() );
   }
 
   /**

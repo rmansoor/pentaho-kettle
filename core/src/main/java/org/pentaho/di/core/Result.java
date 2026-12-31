@@ -885,6 +885,14 @@ public class Result implements Cloneable {
    * @param logText
    *          the logText to set
    */
+  /**
+   * [helix] CWDI-644: drops this result's log text and keeps only a small empty buffer. A job calls it on the result it
+   * hands to the next entry of a hop loop, once that entry has its own copy, so a pass's text doesn't stay on the stack.
+   */
+  public void releaseLogText() {
+    logText = new StringBuilder();
+  }
+
   public void setLogText( String logText ) {
     if ( logText == null ) {
       this.logText = new StringBuilder( 10000 );
@@ -897,7 +905,12 @@ public class Result implements Cloneable {
    * Initialize the log buffer size from system property once per instance
    */
   private void initializeLogBufferSize() {
-    String bufferSizeMBStr = EnvUtil.getSystemProperty("KETTLE_MAX_LOG_BUFFER_SIZE_MB", "-1");
+    // [helix] CWDI-644: 4 MB when unset (it was unlimited); -1 still means unlimited
+    String bufferSizeMBStr = EnvUtil.getSystemProperty( Const.KETTLE_MAX_LOG_BUFFER_SIZE_MB );
+    if ( bufferSizeMBStr == null || bufferSizeMBStr.trim().isEmpty() ) {
+      bufferSizeMBStr = Integer.toString( Const.KETTLE_MAX_LOG_BUFFER_SIZE_MB_DEFAULT );
+    }
+    bufferSizeMBStr = bufferSizeMBStr.trim();
     
     try {
       int bufferSizeMB = Integer.parseInt(bufferSizeMBStr);
