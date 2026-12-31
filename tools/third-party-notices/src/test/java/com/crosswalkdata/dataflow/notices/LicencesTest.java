@@ -18,6 +18,9 @@ public class LicencesTest {
     assertEquals( "Apache-2.0", Licences.normalize( "ASL 2.0" ) );
     assertEquals( "LGPL-2.1", Licences.normalize( "GNU Lesser General Public License, Version 2.1" ) );
     assertEquals( "LGPL-3.0", Licences.normalize( "GNU Lesser General Public License v3.0" ) );
+    assertEquals( "LGPL-2.0", Licences.normalize( "GNU Library or Lesser General Public License version 2.0" ) );
+    assertEquals( "LGPL", Licences.normalize( "GNU Lesser General Public License (version unstated)" ) );
+    assertEquals( "SPL-1.0", Licences.normalize( "Sun Public License, Version 1.0" ) );
     assertEquals( "EPL-1.0", Licences.normalize( "Eclipse Public License - v 1.0" ) );
     assertEquals( "EPL-2.0", Licences.normalize( "Eclipse Public License v2.0" ) );
     assertEquals( "EDL-1.0", Licences.normalize( "Eclipse Distribution License - v 1.0" ) );
@@ -64,6 +67,9 @@ public class LicencesTest {
     assertTrue( Licences.allowed( List.of( "GPL", "CDDL" ) ) ); // dual: the user may pick CDDL
     assertFalse( Licences.allowed( List.of( "GPL" ) ) );
     assertFalse( Licences.allowed( List.of( "LGPL-3.0" ) ) );
+    assertFalse( Licences.allowed( List.of( "LGPL-2.0" ) ) );
+    assertTrue( Licences.allowed( List.of( "LGPL" ) ) );
+    assertTrue( Licences.allowed( List.of( "SPL-1.0" ) ) );
     assertFalse( Licences.allowed( List.of( "BUSL" ) ) );
     assertFalse( Licences.allowed( List.of( Licences.UNKNOWN ) ) );
   }
