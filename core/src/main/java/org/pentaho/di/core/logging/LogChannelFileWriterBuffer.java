@@ -53,6 +53,11 @@ public class LogChannelFileWriterBuffer {
     return stringBuffer;
   }
 
+  /** Lines waiting to be written (CWDI-643). */
+  public int size() {
+    return buffer.size();
+  }
+
   public String getLogChannelId() {
     return logChannelId;
   }

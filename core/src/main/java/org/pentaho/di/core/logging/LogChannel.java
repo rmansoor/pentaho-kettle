@@ -129,8 +129,13 @@ public class LogChannel implements LogChannelInterface {
       logMessage.getLevel() );
     KettleLogStore.getAppender().addLogggingEvent( loggingEvent );
 
+    // [helix] CWDI-643: a buffer whose writer has stopped is dropped and looked up again, so lines don't pile up in it
+    LoggingRegistry registry = LoggingRegistry.getInstance();
+    if ( this.fileWriter != null && !registry.isLogChannelFileWriterBufferActive( this.fileWriter ) ) {
+      this.fileWriter = null;
+    }
     if ( this.fileWriter == null ) {
-      this.fileWriter = LoggingRegistry.getInstance().getLogChannelFileWriterBuffer( logChannelId );
+      this.fileWriter = registry.getLogChannelFileWriterBuffer( logChannelId );
     }
 
     // add to buffer

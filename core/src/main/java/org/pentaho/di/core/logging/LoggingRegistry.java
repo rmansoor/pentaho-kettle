@@ -328,6 +328,10 @@ public class LoggingRegistry {
       // Collect all Log Channel IDs that are descendants of the given one
       List<String> children = getLogChannelChildren( logChannelId );
 
+      // [helix] CWDI-643: also take the id out of its parent's list of children, or a long-lived parent that keeps
+      // discarding children (Executor steps, a looping job) grows that list for ever
+      removeFromParentsChildren( logChannelId );
+
       // Remove from the Registry's Map
       children.forEach( s -> this.map.remove( s ) );
 
@@ -336,6 +340,27 @@ public class LoggingRegistry {
 
       // Remove from the Registry Children's Map - well, technically this removes ALL orphans :-)
       removeOrphans();
+    }
+  }
+
+  /** Takes {@code logChannelId} out of its parent's list of children (CWDI-643). Call holding {@code syncObject}. */
+  private void removeFromParentsChildren( String logChannelId ) {
+    if ( logChannelId == null ) {
+      return;
+    }
+    LoggingObjectInterface self = this.map.get( logChannelId );
+    LoggingObjectInterface parent = self == null ? null : self.getParent();
+    String parentId = parent == null ? null : parent.getLogChannelId();
+    if ( parentId != null ) {
+      List<String> siblings = this.childrenMap.get( parentId );
+      if ( siblings != null ) {
+        siblings.remove( logChannelId );
+      }
+      return;
+    }
+    if ( self == null ) {
+      // its entry was purged already: the parent isn't known, so look in every list
+      this.childrenMap.values().forEach( list -> list.remove( logChannelId ) );
     }
   }
 
@@ -434,6 +459,15 @@ public class LoggingRegistry {
 
     ids.addAll( bufferIds );
     return ids;
+  }
+
+  /**
+   * Whether this buffer still belongs to a running file writer (CWDI-643). A log channel that kept a buffer of a writer
+   * that has since stopped must look again, or its lines pile up in a buffer nobody writes out.
+   */
+  public boolean isLogChannelFileWriterBufferActive( LogChannelFileWriterBuffer fileWriterBuffer ) {
+    return fileWriterBuffer != null
+      && this.fileWriterBuffers.get( fileWriterBuffer.getLogChannelId() ) == fileWriterBuffer;
   }
 
   /**
