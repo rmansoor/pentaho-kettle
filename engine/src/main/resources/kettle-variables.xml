@@ -200,9 +200,21 @@
   </kettle-variable>
 
   <kettle-variable>
-    <description>Specifies the maximum size (in MB) of the Result log buffer to prevent OutOfMemoryError (default: -1). Any value less than 0 or non-numeric will not add any log restriction. Setting the value to 0 means no log generation.</description>
+    <description>Specifies the maximum size (in MB) of the Result log buffer to prevent OutOfMemoryError (default: 4). Any value less than 0 or non-numeric will not add any log restriction. Setting the value to 0 means no log generation.</description>
     <variable>KETTLE_MAX_LOG_BUFFER_SIZE_MB</variable>
-    <default-value>-1</default-value>
+    <default-value>4</default-value>
+  </kettle-variable>
+
+  <kettle-variable>
+    <description>The most result rows a job entry may pass on to the next one; past it the entry fails. 0 or less: no limit</description>
+    <variable>KETTLE_MAX_RESULT_ROWS</variable>
+    <default-value>0</default-value>
+  </kettle-variable>
+
+  <kettle-variable>
+    <description>After this many job entries run one after another through hops (a loop drawn with a hop back), the job logs a warning: each pass stays in memory until the loop ends. 0 or less: no warning</description>
+    <variable>KETTLE_HOP_LOOP_WARNING_DEPTH</variable>
+    <default-value>1000</default-value>
   </kettle-variable>
 
   <kettle-variable>

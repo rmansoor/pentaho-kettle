@@ -873,12 +873,28 @@ public class Const {
   public static final String KETTLE_MAX_LOG_TIMEOUT_IN_MINUTES = "KETTLE_MAX_LOG_TIMEOUT_IN_MINUTES";
 
   /**
-   * Flag to set the maximum size (in MB) of the Result log buffer to prevent OutOfMemoryError (default: -1).
-   * Any value less than 0 or non-numeric will not add any log restriction.
+   * Flag to set the maximum size (in MB) of the Result log buffer to prevent OutOfMemoryError (default: 4 when unset,
+   * [helix] CWDI-644). Any value less than 0 or non-numeric will not add any log restriction.
    * Setting the value to 0 means no log generation.
    * Positive values apply size limit in megabytes.
    */
   public static final String KETTLE_MAX_LOG_BUFFER_SIZE_MB = "KETTLE_MAX_LOG_BUFFER_SIZE_MB";
+
+  /** [helix] CWDI-644: the default of {@link #KETTLE_MAX_LOG_BUFFER_SIZE_MB} when it isn't set. */
+  public static final int KETTLE_MAX_LOG_BUFFER_SIZE_MB_DEFAULT = 4;
+
+  /**
+   * [helix] CWDI-644: the most result rows a job entry may pass on; past it the entry fails with an error naming this
+   * setting. 0 (the default) or less: no limit.
+   */
+  public static final String KETTLE_MAX_RESULT_ROWS = "KETTLE_MAX_RESULT_ROWS";
+
+  /**
+   * [helix] CWDI-644: after this many job entries run one after another through hops (a loop drawn with a hop back),
+   * a job logs one warning. Such a loop is Java recursion, so every pass stays on the stack until the loop ends.
+   * Default 1000; 0 or less: no warning.
+   */
+  public static final String KETTLE_HOP_LOOP_WARNING_DEPTH = "KETTLE_HOP_LOOP_WARNING_DEPTH";
 
   /**
    * System wide flag to determine whether standard error will be redirected to Kettle logging facilities. Will redirect
