@@ -18,6 +18,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.jar.JarFile;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.pentaho.di.core.Const;
 import org.pentaho.di.core.util.Utils;
@@ -80,16 +83,25 @@ class PdiPluginsCli {
   private final Path plugins;
   /** Why plugin-sync is off although the command line is there; null when nothing is wrong. */
   private final String problem;
+  /**
+   * CWDI-636: the Kettle line given to the command line ({@code --kettle-line}), for a plugin folder with no PDI
+   * {@code lib/} beside it; null lets the command line read {@code lib/kettle-core-*.jar} itself.
+   */
+  private final String kettleLine;
+
+  /** As the command line reads it (helix-plugin-core PluginSettings.kettleLine): 9.4 from kettle-core-9.4.0.0-343.jar. */
+  private static final Pattern KETTLE_JAR = Pattern.compile( "^kettle-core-(\\d+)\\.(\\d+)[.\\-].*\\.jar$" );
 
   PdiPluginsCli( Path java, Path lib, Path plugins ) {
-    this( java, List.of( lib + File.separator + "*" ), plugins, null );
+    this( java, List.of( lib + File.separator + "*" ), plugins, null, null );
   }
 
-  PdiPluginsCli( Path java, List<String> classpath, Path plugins, String problem ) {
+  PdiPluginsCli( Path java, List<String> classpath, Path plugins, String problem, String kettleLine ) {
     this.java = java;
     this.classpath = List.copyOf( classpath );
     this.plugins = plugins;
     this.problem = problem;
+    this.kettleLine = kettleLine;
   }
 
   /** The command line of the PDI this Carte runs from: DI_HOME, else the folder it was started in. */
@@ -117,6 +129,11 @@ class PdiPluginsCli {
    * {@code baseFolders} are Kettle's plugin base folders.
    */
   static PdiPluginsCli of( Map<String, String> env, List<String> baseFolders ) {
+    return of( env, baseFolders, runningKettleCore() );
+  }
+
+  /** As {@link #of(Map, List)}, with the kettle-core jar this worker runs ({@code null} when not from a jar). */
+  static PdiPluginsCli of( Map<String, String> env, List<String> baseFolders, Path kettleCore ) {
     String home = Const.getDIHomeDirectory();
     Path di = Paths.get( Utils.isEmpty( home ) ? System.getProperty( "user.dir" ) : home ).toAbsolutePath().normalize();
     String exe = System.getProperty( "os.name", "" ).toLowerCase( Locale.ROOT ).startsWith( "windows" ) ? "java.exe" : "java";
@@ -135,7 +152,14 @@ class PdiPluginsCli {
     String folder = env.get( FOLDER_ENV );
     Path plugins = Utils.isEmpty( folder ) ? di.resolve( "plugins" ) : Paths.get( folder.trim() );
     String problem = null;
+    String line = null;
     if ( !Utils.isEmpty( folder ) ) {
+      // no PDI lib/ beside this folder: the command line can't read the Kettle line, and would refuse every PDI plugin
+      line = kettleCore == null ? null : kettleLine( kettleCore );
+      if ( line == null ) {
+        problem = "the Kettle line of this worker's kettle-core (" + kettleCore + ") can't be worked out, so plugins"
+          + " can't be checked against it";
+      }
       if ( !plugins.isAbsolute() ) {
         problem = FOLDER_ENV + " must be an absolute path: " + folder;
       } else if ( !isBaseFolder( plugins, baseFolders ) ) {
@@ -143,7 +167,7 @@ class PdiPluginsCli {
           + " staged plugin changes would never be applied";
       }
     }
-    return new PdiPluginsCli( java, classpath, plugins.toAbsolutePath().normalize(), problem );
+    return new PdiPluginsCli( java, classpath, plugins.toAbsolutePath().normalize(), problem, line );
   }
 
   private static boolean isBaseFolder( Path folder, List<String> baseFolders ) {
@@ -187,12 +211,53 @@ class PdiPluginsCli {
         }
       } else {
         Path jar = Paths.get( entry );
-        if ( Files.isRegularFile( jar ) && isCli( jar.getFileName().toString() ) ) {
+        if ( Files.isRegularFile( jar ) && ( isCli( jar.getFileName().toString() ) || holdsCli( jar ) ) ) {
           return true;
         }
       }
     }
     return false;
+  }
+
+  /** The jar Kettle's own classes come from, or null (classes from a folder, as in a build). */
+  static Path runningKettleCore() {
+    try {
+      java.security.CodeSource source = Const.class.getProtectionDomain().getCodeSource();
+      if ( source == null || source.getLocation() == null ) {
+        return null;
+      }
+      Path p = Paths.get( source.getLocation().toURI() );
+      return Files.isRegularFile( p ) ? p : null;
+    } catch ( RuntimeException | java.net.URISyntaxException e ) {
+      return null;
+    }
+  }
+
+  /**
+   * The Kettle line of a kettle-core jar, by the command line's own rule: the manifest's {@code Implementation-Upstream}
+   * (crosswalk builds: kettle-core-2.1.0.jar is 10.1), else the jar's name; null when neither says.
+   */
+  static String kettleLine( Path jar ) {
+    try ( JarFile j = new JarFile( jar.toFile() ) ) {
+      String upstream = j.getManifest() == null ? null
+        : j.getManifest().getMainAttributes().getValue( "Implementation-Upstream" );
+      if ( upstream != null && upstream.matches( "\\d+\\.\\d+" ) ) {
+        return upstream;
+      }
+    } catch ( IOException ignored ) {
+      // fall back to the name
+    }
+    Matcher m = KETTLE_JAR.matcher( jar.getFileName().toString() );
+    return m.matches() && Integer.parseInt( m.group( 1 ) ) >= 9 ? m.group( 1 ) + "." + m.group( 2 ) : null;
+  }
+
+  /** A jar named on the class path is the command line when it holds its main class, whatever its name. */
+  private static boolean holdsCli( Path jar ) {
+    try ( JarFile j = new JarFile( jar.toFile() ) ) {
+      return j.getEntry( MAIN.replace( '.', '/' ) + ".class" ) != null;
+    } catch ( IOException e ) {
+      return false;
+    }
   }
 
   private static boolean isCli( String fileName ) {
@@ -211,6 +276,10 @@ class PdiPluginsCli {
     cmd.add( MAIN );
     cmd.add( "--pdi" );
     cmd.add( plugins.toString() );
+    if ( kettleLine != null ) {
+      cmd.add( "--kettle-line" );
+      cmd.add( kettleLine );
+    }
     cmd.addAll( args );
     cmd.add( "--json" );
     return cmd;

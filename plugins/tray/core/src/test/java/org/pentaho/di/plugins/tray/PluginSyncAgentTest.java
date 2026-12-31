@@ -207,8 +207,12 @@ public class PluginSyncAgentTest {
     String good = publish( "x-steps", "1.0.0" );
     String sha = good.replaceAll( ".*\"sha256\":\"([0-9a-f]{64})\".*", "$1" );
     packages.put( sha, "something else".getBytes( StandardCharsets.UTF_8 ) );
-    agent.onAck( directive( "tampered", false, good ) );
-    waitUntil( () -> "tampered".equals( agent.report().get( "wantedId" ) ) && "failed".equals( agent.report().get( "state" ) ) );
+    // as Tray does at every heartbeat: the agent may still be finishing the last update when the first one comes
+    JsonNode tampered = directive( "tampered", false, good );
+    waitUntil( () -> {
+      agent.onAck( tampered );
+      return "tampered".equals( agent.report().get( "wantedId" ) ) && "failed".equals( agent.report().get( "state" ) );
+    } );
     assertTrue( agent.report().get( "message" ).toString().contains( "isn't the package Tray named" ) );
     assertFalse( calls.stream().anyMatch( c -> c.startsWith( "cli" ) ) );
   }
