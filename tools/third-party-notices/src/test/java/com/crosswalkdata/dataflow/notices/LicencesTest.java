@@ -41,6 +41,12 @@ public class LicencesTest {
   }
 
   @Test
+  public void classpathExceptionAbbreviation() {
+    assertEquals( "GPL-2.0-with-classpath-exception", Licences.normalize( "GPL2 w/ CPE (https://www.gnu.org/software/classpath/license.html)" ) );
+    assertEquals( "GPL", Licences.normalize( "GNU General Public License, version 2" ) );
+  }
+
+  @Test
   public void shortTokensNeedWordBoundaries() {
     // "permitted" contains "mit", "basline" contains "asl": neither may count
     assertEquals( Licences.UNKNOWN, Licences.normalize( "Use permitted by the author" ) );
@@ -72,6 +78,12 @@ public class LicencesTest {
     assertTrue( Licences.allowed( List.of( "SPL-1.0" ) ) );
     assertFalse( Licences.allowed( List.of( "BUSL" ) ) );
     assertFalse( Licences.allowed( List.of( Licences.UNKNOWN ) ) );
+    // a refused licence in the list refuses the jar, whatever else is listed
+    assertFalse( Licences.allowed( List.of( "Apache-2.0", "Proprietary" ) ) );
+    assertFalse( Licences.allowed( List.of( "MIT", "AGPL" ) ) );
+    assertFalse( Licences.allowed( List.of( "EPL-2.0", "BUSL" ) ) );
+    assertFalse( Licences.allowed( List.of( "BSD", "SSPL" ) ) );
+    assertTrue( Licences.allowed( List.of( "EPL-2.0", "GPL" ) ) );
   }
   @Test
   public void reviewerApprovedNamedLicences() {
