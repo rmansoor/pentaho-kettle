@@ -34,9 +34,10 @@ import java.util.zip.ZipOutputStream;
  * zip's base directory. It fails when a jar's licence is not on the allow-list ({@link Licences#ALLOWED}).</p>
  *
  * <p>Licence sources, first match wins: the overrides file ({@code groupId:artifactId=licence},
- * {@code groupId:*=licence} or {@code jar:<file name prefix>=licence}), the jar's own pom (or, for a jar without
- * Maven metadata, the pom of the same file in the local Maven repository), its parent poms there, the manifest's
- * Bundle-License, the text of the jar's LICENSE file.</p>
+ * {@code groupId:*=licence}, {@code jar:<file name prefix>=licence} or {@code path:<end of the path in the zip>=licence},
+ * the last for jars that are renamed on assembly, like the SWT jars), the jar's own pom (or, for a jar without Maven
+ * metadata, the pom of the same file in the local Maven repository; for a classifier jar, the pom of its coordinates),
+ * its parent poms there, the manifest's Bundle-License, the text of the jar's LICENSE file.</p>
  *
  * <p>Usage: {@code ThirdPartyNotices <zip> [--repo <local maven repo>] [--overrides <file>] [--report-only]}</p>
  */
@@ -263,11 +264,27 @@ public final class ThirdPartyNotices {
         }
       }
     }
-    if ( info.groupId == null && pom == null ) {
-      fromRepository( info );
+    if ( pom == null ) {
+      if ( info.groupId == null ) {
+        fromRepository( info );
+      } else {
+        fromCoordinates( info );
+      }
     }
     decide( info, info.repositoryPom != null ? info.repositoryPom : pom, bundleLicence );
     return info;
+  }
+
+  /** For a jar that has coordinates but no pom of its own (a classifier jar, say): the pom of those coordinates. */
+  private void fromCoordinates( JarInfo info ) throws IOException {
+    if ( repository == null || info.version == null ) {
+      return;
+    }
+    Path pom = repository.resolve( info.groupId.replace( '.', '/' ) ).resolve( info.artifactId )
+      .resolve( info.version ).resolve( info.artifactId + "-" + info.version + ".pom" );
+    if ( Files.isRegularFile( pom ) ) {
+      info.repositoryPom = Files.readAllBytes( pom );
+    }
   }
 
   /** For a jar without Maven metadata: the coordinates and pom of the same file in the local repository. */
@@ -283,6 +300,10 @@ public final class ThirdPartyNotices {
     info.version = versionDir.getFileName().toString();
     info.artifactId = artifactDir.getFileName().toString();
     info.groupId = repository.relativize( artifactDir.getParent() ).toString().replace( '/', '.' );
+    if ( !Files.isRegularFile( pom ) ) {
+      // a classifier jar (xmlresolver-5.3.3-data.jar) shares the pom of its artifact
+      pom = versionDir.resolve( info.artifactId + "-" + info.version + ".pom" );
+    }
     if ( Files.isRegularFile( pom ) ) {
       info.repositoryPom = Files.readAllBytes( pom );
     }
@@ -290,12 +311,24 @@ public final class ThirdPartyNotices {
 
   static boolean isLicenceFile( String name ) {
     int depth = name.length() - name.replace( "/", "" ).length();
+    if ( name.equalsIgnoreCase( "about.html" ) || depth == 1 && name.startsWith( "about_files/" ) ) {
+      return true; // Eclipse's notices: about.html and the licence texts of what the plug-in bundles
+    }
     boolean place = depth == 0 || ( depth == 1 && name.regionMatches( true, 0, "META-INF/", 0, 9 ) );
     return place && LICENCE_FILE.matcher( name ).matches() && !name.toLowerCase( Locale.ROOT ).endsWith( ".class" );
   }
 
   private void decide( JarInfo info, byte[] pom, String bundleLicence ) {
-    String override = info.key() == null ? null : overrides.get( info.key() );
+    String override = null;
+    for ( Map.Entry<String, String> o : overrides.entrySet() ) {
+      if ( o.getKey().startsWith( "path:" ) && info.path.endsWith( o.getKey().substring( 5 ) ) ) {
+        override = o.getValue();
+        break;
+      }
+    }
+    if ( override == null && info.key() != null ) {
+      override = overrides.get( info.key() );
+    }
     if ( override == null && info.groupId != null ) {
       override = overrides.get( info.groupId + ":*" );
     }
