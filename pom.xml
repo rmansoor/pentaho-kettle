@@ -113,8 +113,10 @@
          pentaho-metaverse api and plugin rebuilt locally on commons-lang3 -->
     <!-- metaverse-api: published by helix-10.1-deps (patched: no platform-core) -->
     <metaverse-api.version>10.1.0.0-helix1</metaverse-api.version>
-    <!-- metaverse core and plugin: not published yet (CWDI-601), old ask until the provenance lane publishes them -->
-    <metaverse-core.version>2.0.0-SNAPSHOT</metaverse-core.version>
+    <!-- metaverse-core: published by helix-10.1-deps (only the kafka integration tests use it) -->
+    <metaverse-core.version>${local-jdk21.version}</metaverse-core.version>
+    <!-- metaverse-plugin zip: not published yet (CWDI-601), old ask until the provenance lane publishes it -->
+    <metaverse-plugin.version>2.0.0-SNAPSHOT</metaverse-plugin.version>
     <!-- CVE remediation, planned work -->
     <commons-vfs2.version>2.10.0</commons-vfs2.version>
 
