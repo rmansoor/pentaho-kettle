@@ -52,7 +52,7 @@ public final class Licences {
     if ( t.contains( "affero" ) || t.contains( "agpl" ) ) {
       return "AGPL";
     }
-    if ( t.contains( "classpath exception" ) || t.contains( "classpath extension" ) ) {
+    if ( t.contains( "classpath exception" ) || t.contains( "classpath extension" ) || t.matches( ".*\\bcpe\\b.*" ) ) {
       return "GPL-2.0-with-classpath-exception";
     }
     if ( t.contains( "lesser" ) || t.contains( "lgpl" ) || t.contains( "library general public" ) ) {
@@ -177,13 +177,25 @@ public final class Licences {
     return UNKNOWN;
   }
 
-  /** A jar may ship when at least one of its licences is allowed (dual licensing lets the user choose). */
+  /**
+   * Licences that refuse a jar even when another licence in the same list is allowed: a pom that lists one of these
+   * next to an open licence is either listing the licences of different parts of the jar or offering them as
+   * alternatives, and in both cases a reviewer has to decide (an override says so).
+   */
+  static final Set<String> DENIED = Set.of( "BUSL", "Proprietary", "AGPL", "SSPL" );
+
+  /**
+   * A jar may ship when at least one of its licences is allowed (dual licensing lets the user choose) and none of
+   * them is in {@link #DENIED}.
+   */
   public static boolean allowed( Collection<String> ids ) {
+    boolean any = false;
     for ( String id : ids ) {
-      if ( ALLOWED.contains( id ) ) {
-        return true;
+      if ( DENIED.contains( id ) ) {
+        return false;
       }
+      any |= ALLOWED.contains( id );
     }
-    return false;
+    return any;
   }
 }
