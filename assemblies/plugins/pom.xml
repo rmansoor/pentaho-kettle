@@ -633,7 +633,7 @@
     <dependency>
       <groupId>pentaho</groupId>
       <artifactId>metaverse-plugin</artifactId>
-      <version>${metaverse-core.version}</version>
+      <version>${metaverse-plugin.version}</version>
       <type>zip</type>
       <exclusions>
         <exclusion>
