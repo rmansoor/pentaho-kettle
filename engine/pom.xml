@@ -54,8 +54,7 @@
     <sparsebitset.version>1.3</sparsebitset.version>
     <!-- ROME 2 (com.rometools, jdom2) for RSS Output; ROME 1.0 needed jdom 1.x (CVE-2021-33813) -->
     <jdom2.version>2.0.6.1</jdom2.version>
-    <saxon.version>9.1.0.8</saxon.version>
-    <saxon-dom.version>9.1.0.8</saxon-dom.version>
+    <saxon.version>12.10</saxon.version>
     <snmp4j.version>1.10.1</snmp4j.version>
     <syslog4j.version>0.9.46</syslog4j.version>
     <trilead-ssh2.version>build213</trilead-ssh2.version>
@@ -521,26 +520,10 @@
       </exclusions>
     </dependency>
     <dependency>
+      <!-- CWDI-614: Saxon-HE from Maven Central (MPL 2.0); brings xmlresolver (Apache 2.0) -->
       <groupId>net.sf.saxon</groupId>
-      <artifactId>saxon</artifactId>
+      <artifactId>Saxon-HE</artifactId>
       <version>${saxon.version}</version>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>net.sf.saxon</groupId>
-      <artifactId>saxon-dom</artifactId>
-      <version>${saxon-dom.version}</version>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
     </dependency>
     <dependency>
       <groupId>org.yaml</groupId>
