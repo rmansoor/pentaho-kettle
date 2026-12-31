@@ -115,6 +115,9 @@ public class TrayRegistrationService {
       TrayWorkerSecretStore.inKettleHome() );
     warnAboutSharing( config, snapshot.runKeys() != null, System.getenv(), kettleProperties(), log );
     PdiPluginsCli cli = PdiPluginsCli.ofThisPdi();
+    if ( cli.problem() != null ) {
+      log.logError( "Tray: this worker can't keep its plugins in step: " + cli.problem() );
+    }
     if ( cli.available() ) {
       service.pluginSync = new PluginSyncAgent( service.host(), cli::run,
         java.nio.file.Paths.get( System.getProperty( "java.io.tmpdir" ) ), Executors.newSingleThreadExecutor( r -> {
