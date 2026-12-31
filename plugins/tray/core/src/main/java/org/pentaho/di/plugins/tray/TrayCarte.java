@@ -58,6 +58,9 @@ public final class TrayCarte {
         System.getenv( MemoryGuard.DEFAULT_LIMIT_SETTING ), System.getenv( MemoryGuard.PERIOD_SETTING ),
         System.getenv( MemoryGuard.RAMP_SETTING ), running().config().getSlots(), CarteSingleton.getInstance().getTransformationMap(),
         CarteSingleton.getInstance().getJobMap() );
+      // CWDI-645: an ended run's log moves to a file, and the run lets go of its memory
+      EndedRuns.start( log, running().config().getWorkerId(), EndedRuns::setting,
+        CarteSingleton.getInstance().getTransformationMap(), CarteSingleton.getInstance().getJobMap() );
     }
   }
 
@@ -128,6 +131,7 @@ public final class TrayCarte {
   /** Called when Carte stops, on every shutdown path. */
   static void stop() {
     MemoryGuard.stop();
+    EndedRuns.stop();
     TrayRegistrationService service;
     synchronized ( LOCK ) {
       service = running;
