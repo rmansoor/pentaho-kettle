@@ -14,13 +14,66 @@ import java.util.Properties;
 import org.junit.After;
 import org.junit.Test;
 import org.pentaho.di.core.Const;
+import org.pentaho.di.core.KettleClientEnvironment;
+import org.pentaho.di.core.KettleEnvironment;
 import org.pentaho.di.core.Result;
+import org.pentaho.di.core.logging.KettleLogStore;
+import org.pentaho.di.core.logging.LogChannel;
+import org.pentaho.di.core.logging.LoggingBuffer;
 
 public class TrayLoggingDefaultsTest {
 
   @After
-  public void clearBufferLimit() {
-    System.clearProperty( Const.KETTLE_MAX_LOG_BUFFER_SIZE_MB );
+  public void clearLimits() {
+    TrayLoggingDefaults.DEFAULTS.keySet().forEach( System::clearProperty );
+    System.clearProperty( Const.KETTLE_PLUGIN_CLASSES );
+    TrayLoggingDefaults.environment = System::getenv;
+    TrayLoggingDefaults.reset();
+  }
+
+  /**
+   * Through Kettle's real start-up: KettleClientEnvironment.init sizes the log buffer (Kettle's 5,000 lines) before any
+   * lifecycle listener runs, so the hook must size it again. The line limit and the line timeout are read and set
+   * together (KettleLogStore.init), so the 50,000 lines here also show the 240 minutes took effect.
+   */
+  @Test
+  public void kettleEnvironmentInitLeavesTheBufferAtTheWorkersLimits() throws Exception {
+    KettleEnvironment.reset();
+    KettleClientEnvironment.reset();
+    TrayLoggingDefaults.environment = () -> Map.of( "TRAY_ENABLED", "true" );
+    System.setProperty( Const.KETTLE_PLUGIN_CLASSES, TrayLoggingDefaults.class.getName() );
+    try {
+      KettleEnvironment.init( false );
+      assertEquals( "50000", System.getProperty( Const.KETTLE_MAX_LOG_SIZE_IN_LINES ) );
+      assertEquals( "240", System.getProperty( Const.KETTLE_MAX_LOG_TIMEOUT_IN_MINUTES ) );
+      LoggingBuffer buffer = KettleLogStore.getAppender();
+      assertEquals( 50_000, buffer.getMaxNrLines() );
+      LogChannel channel = new LogChannel( "CWDI-642 test" );
+      for ( int i = 0; i < 20_000; i++ ) {
+        channel.logBasic( "line " + i );
+      }
+      // Kettle's own 5,000-line cap would keep only 5,000
+      assertTrue( "kept " + buffer.size(), buffer.size() >= 20_000 );
+    } finally {
+      KettleEnvironment.reset();
+      KettleClientEnvironment.reset();
+    }
+  }
+
+  @Test
+  public void kettleEnvironmentInitLeavesKettlesOwnLimitsWhenSwitchedOff() throws Exception {
+    KettleEnvironment.reset();
+    KettleClientEnvironment.reset();
+    TrayLoggingDefaults.environment = () -> Map.of( "TRAY_ENABLED", "true", "TRAY_LOGGING_DEFAULTS", "false" );
+    System.setProperty( Const.KETTLE_PLUGIN_CLASSES, TrayLoggingDefaults.class.getName() );
+    try {
+      KettleEnvironment.init( false );
+      assertEquals( null, System.getProperty( Const.KETTLE_MAX_LOG_SIZE_IN_LINES ) );
+      assertEquals( 5_000, KettleLogStore.getAppender().getMaxNrLines() );
+    } finally {
+      KettleEnvironment.reset();
+      KettleClientEnvironment.reset();
+    }
   }
 
   @Test

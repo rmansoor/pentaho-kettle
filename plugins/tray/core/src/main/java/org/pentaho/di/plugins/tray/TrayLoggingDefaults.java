@@ -12,7 +12,11 @@ import java.util.Properties;
 import org.pentaho.di.core.Const;
 import org.pentaho.di.core.annotations.KettleLifecyclePlugin;
 import org.pentaho.di.core.lifecycle.KettleLifecycleListener;
+import org.pentaho.di.core.logging.KettleLogStore;
 import org.pentaho.di.core.logging.LogChannel;
+import org.pentaho.di.core.logging.LogChannelInterface;
+import org.pentaho.di.www.CarteSingleton;
+import org.pentaho.di.www.SlaveServerConfig;
 
 /**
  * Logging limits for a Tray worker (CWDI-642). Kettle's own defaults let a job's {@code Result} log text grow without
@@ -27,8 +31,14 @@ import org.pentaho.di.core.logging.LogChannel;
  *   <li>{@code KETTLE_CARTE_OBJECT_TIMEOUT_MINUTES=60}: ended runs leave Carte after an hour, not a day (a Carte
  *       configuration's {@code object_timeout_minutes} still wins).</li>
  * </ul>
- * It runs while Kettle starts, after {@code kettle.properties} is read and before Carte sizes its log buffer and starts
- * its purge timer, so every one of them takes effect. {@code TRAY_LOGGING_DEFAULTS=false} turns it off.
+ * It runs while Kettle starts ({@code KettleEnvironment.init}, lifecycle listeners), after {@code kettle.properties} is
+ * read. The log buffer was already sized by {@code KettleClientEnvironment.init}, so it sizes it again; Carte then sizes
+ * it once more and starts its purge timer from these values, so every one of them takes effect. {@code TRAY_LOGGING_DEFAULTS=false} turns it off.
+ * <p>
+ * At that point only the environment says whether this Carte is a Tray worker (every worker package sets
+ * {@code TRAY_ENABLED} or {@code TRAY_URL} there). A Carte whose Tray settings are only in its configuration file is
+ * known to be a worker once Carte has started: {@link #ensure} then applies the limits, sizes the log buffer again and
+ * adds a purge timer with the shorter object timeout.
  */
 @KettleLifecyclePlugin( id = TrayLoggingDefaults.ID, name = "Tray worker logging limits" )
 public class TrayLoggingDefaults implements KettleLifecycleListener {
@@ -51,13 +61,49 @@ public class TrayLoggingDefaults implements KettleLifecycleListener {
     DEFAULTS = java.util.Collections.unmodifiableMap( d );
   }
 
+  /** Whether the limits were applied in this process already. */
+  private static volatile boolean applied;
+
+  /** The process environment; tests replace it. */
+  static java.util.function.Supplier<Map<String, String>> environment = System::getenv;
+
   @Override
   public void onEnvironmentInit() {
-    if ( !applies( System.getenv() ) ) {
+    if ( !applies( environment.get() ) ) {
       return;
     }
     List<String> report = apply( System.getProperties() );
+    applied = true;
+    // KettleClientEnvironment sized the log buffer before kettle.properties' limits were known to us: size it again now.
+    // Carte sizes it once more when it starts (from these values, unless its configuration has max_log_lines).
+    KettleLogStore.init();
     new LogChannel( "Tray" ).logBasic( "Logging limits of this worker (CWDI-642): " + String.join( ", ", report ) );
+  }
+
+  /**
+   * For a Carte that turned out to be a Tray worker only once started (its Tray settings are in its configuration file):
+   * applies the limits now, unless they were applied at start or switched off.
+   */
+  static synchronized void ensure( LogChannelInterface log, SlaveServerConfig config, Map<String, String> env ) {
+    if ( applied || config == null || "false".equalsIgnoreCase( trim( env.get( SWITCH ) ) ) ) {
+      return;
+    }
+    boolean timeoutUnset = trim( System.getProperty( Const.KETTLE_CARTE_OBJECT_TIMEOUT_MINUTES ) ) == null;
+    List<String> report = apply( System.getProperties() );
+    applied = true;
+    // the buffer was sized from the old values: size it again (Carte's own max_log_lines still wins)
+    KettleLogStore.init( config.getMaxLogLines(), config.getMaxLogTimeoutMinutes() );
+    if ( timeoutUnset && config.getObjectTimeoutMinutes() <= 0 ) {
+      // Carte's purge timer started with Kettle's 1,440 minutes: add one with the worker's
+      CarteSingleton.installPurgeTimer( config, log, CarteSingleton.getInstance().getTransformationMap(),
+        CarteSingleton.getInstance().getJobMap() );
+    }
+    log.logBasic( "Logging limits of this worker (CWDI-642, from Carte's configuration): " + String.join( ", ", report ) );
+  }
+
+  /** For tests. */
+  static void reset() {
+    applied = false;
   }
 
   @Override
