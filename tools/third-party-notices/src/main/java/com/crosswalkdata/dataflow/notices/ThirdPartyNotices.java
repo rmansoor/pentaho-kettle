@@ -57,6 +57,8 @@ public final class ThirdPartyNotices {
     String version;
     final Set<String> licenceNames = new LinkedHashSet<>();
     final Set<String> licenceIds = new LinkedHashSet<>();
+    /** Licence names in a list that the tool could not map to an identifier, next to names it could. */
+    final List<String> unrecognised = new ArrayList<>();
     String source = "none";
     byte[] repositoryPom;
     final Map<String, byte[]> licenceFiles = new LinkedHashMap<>();
@@ -139,6 +141,17 @@ public final class ThirdPartyNotices {
     List<JarInfo> refused = refused( jars );
     System.out.println( "third-party-notices: " + jars.size() + " jars in " + zip.getFileName() + ", "
       + refused.size() + " not allowed" );
+    Set<String> unrecognised = new java.util.TreeSet<>();
+    for ( JarInfo j : jars ) {
+      for ( String name : j.unrecognised ) {
+        unrecognised.add( j.coordinates() + " lists \"" + name + "\"" );
+      }
+    }
+    if ( !unrecognised.isEmpty() ) {
+      System.out.println( "third-party-notices: licence names in a list that this tool does not recognise ("
+        + unrecognised.size() + "; the jars passed on another licence in the list):" );
+      unrecognised.forEach( u -> System.out.println( "  " + u ) );
+    }
     if ( !refused.isEmpty() ) {
       StringBuilder msg = new StringBuilder( "Licences not on the allow-list (add a reviewed override or remove the jar):" );
       for ( JarInfo j : refused ) {
@@ -375,7 +388,11 @@ public final class ThirdPartyNotices {
     info.source = source;
     for ( String n : names ) {
       info.licenceNames.add( n );
-      info.licenceIds.add( Licences.normalize( n ) );
+      String id = Licences.normalize( n );
+      info.licenceIds.add( id );
+      if ( Licences.UNKNOWN.equals( id ) && names.size() > 1 ) {
+        info.unrecognised.add( n );
+      }
     }
   }
 
@@ -400,6 +417,10 @@ public final class ThirdPartyNotices {
         .append( ")\n" );
       if ( !first.licenceFiles.isEmpty() ) {
         sb.append( "  Files:   " ).append( LICENCES_DIR ).append( first.folder() ).append( "/\n" );
+      }
+      if ( !first.unrecognised.isEmpty() ) {
+        sb.append( "  Note:    the pom also lists licence name(s) this tool does not recognise: " )
+          .append( String.join( "; ", first.unrecognised ) ).append( '\n' );
       }
       for ( JarInfo j : e.getValue() ) {
         sb.append( "  Shipped: " ).append( j.path ).append( '\n' );

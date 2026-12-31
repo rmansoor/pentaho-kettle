@@ -275,4 +275,24 @@ public class ThirdPartyNoticesTest {
     assertEquals( "org.xmlresolver:xmlresolver:5.3.3", info.coordinates() );
     assertEquals( List.of( "Apache-2.0" ), List.copyOf( info.licenceIds ) );
   }
+
+  @Test
+  public void aRefusedLicenceNextToAnAllowedOneStillRefuses() throws IOException {
+    byte[] jar = mavenJar( "g", "mixed", "1", "<licenses><license><name>Apache License, Version 2.0</name></license>"
+      + "<license><name>Vendor " + "proprietary and " + "confidential</name></license></licenses>", Map.of() );
+    ThirdPartyNotices.JarInfo info = new ThirdPartyNotices( null, Map.of() ).scanJar( "lib/mixed-1.jar", jar );
+    assertTrue( info.licenceIds.toString(), info.licenceIds.contains( "Apache-2.0" ) );
+    assertEquals( 1, ThirdPartyNotices.refused( List.of( info ) ).size() );
+  }
+
+  @Test
+  public void unrecognisedNameNextToKnownOnesIsNoted() throws IOException {
+    byte[] jar = mavenJar( "g", "bundled", "1", "<licenses><license><name>MIT license</name></license>"
+      + "<license><name>jQuery license</name></license></licenses>", Map.of() );
+    ThirdPartyNotices.JarInfo info = new ThirdPartyNotices( null, Map.of() ).scanJar( "lib/bundled-1.jar", jar );
+    assertTrue( ThirdPartyNotices.refused( List.of( info ) ).isEmpty() );
+    assertEquals( List.of( "jQuery license" ), info.unrecognised );
+    String notices = ThirdPartyNotices.notices( List.of( info ) );
+    assertTrue( notices, notices.contains( "does not recognise: jQuery license" ) );
+  }
 }
