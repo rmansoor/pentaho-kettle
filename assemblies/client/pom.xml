@@ -15,7 +15,7 @@
   </parent>
 
   <properties>
-    <pentaho-launcher.version>2.0.0-SNAPSHOT</pentaho-launcher.version>
+    <pentaho-launcher.version>${local-jdk21.version}</pentaho-launcher.version>
     <exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
     <third-party-overrides.path>../third-party-licence-overrides.properties</third-party-overrides.path>
 
