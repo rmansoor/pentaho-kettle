@@ -96,7 +96,8 @@ public class TrayLoggingDefaultsTest {
     assertEquals( "500", p.getProperty( Const.KETTLE_MAX_JOB_TRACKER_SIZE ) );
     assertEquals( "500", p.getProperty( Const.KETTLE_MAX_JOB_ENTRIES_LOGGED ) );
     assertEquals( "60", p.getProperty( Const.KETTLE_CARTE_OBJECT_TIMEOUT_MINUTES ) );
-    assertEquals( 6, report.size() );
+    assertEquals( "Y", p.getProperty( Const.KETTLE_DISCARD_CHILD_LOG ) ); // CWDI-655
+    assertEquals( 7, report.size() );
     assertTrue( report.get( 0 ).endsWith( "(set here)" ) );
   }
 

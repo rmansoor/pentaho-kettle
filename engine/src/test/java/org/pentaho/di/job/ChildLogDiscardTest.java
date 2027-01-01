@@ -152,6 +152,25 @@ public class ChildLogDiscardTest {
     assertTrue( "the result still has the last child's lines", text.contains( "child line 19" ) );
   }
 
+  /** CWDI-655: a keeper sees every channel first; when it can't keep the lines they stay in the buffer. */
+  @Test
+  public void aKeeperSeesTheLinesFirstAndCanKeepThemInTheBuffer() throws Exception {
+    System.setProperty( Const.KETTLE_DISCARD_CHILD_LOG, "Y" );
+    int[] calls = new int[ 1 ];
+    Job.setChildLogKeeper( ( job, channels ) -> {
+      calls[ 0 ]++;
+      return false;
+    } );
+    try {
+      Job job = loop( new JobEntryCopy( new Child() ), 50 );
+      run( job );
+      assertEquals( 50, calls[ 0 ] );
+      assertEquals( 50 * 20, count( wholeBuffer(), "child line" ) );
+    } finally {
+      Job.setChildLogKeeper( null );
+    }
+  }
+
   @Test
   public void withNNothingChanges() throws Exception {
     Job job = loop( new JobEntryCopy( new Child() ), 200 );
