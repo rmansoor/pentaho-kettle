@@ -203,4 +203,36 @@ public class LoggingBufferTest {
     Assert.assertEquals( "second", ( (LogMessage) lines.next().getEvent().getMessage() ).getMessage() );
     Assert.assertFalse( lines.hasNext() );
   }
+
+  /** [helix] CWDI-657: a listener hears of the lines dropped for size or age, in order, and not of those taken out. */
+  @Test
+  public void aDropListenerHearsOfLinesDroppedForSizeOrAgeOnly() {
+    LoggingBuffer buffer = new LoggingBuffer( 3 );
+    java.util.List<Integer> dropped = new java.util.ArrayList<>();
+    buffer.setDropListener( line -> dropped.add( line.getNr() ) );
+    int first = 0;
+    for ( int i = 0; i < 5; i++ ) {
+      buffer.addLogggingEvent( new KettleLoggingEvent( new LogMessage( "line " + i, "ch-" + ( i % 2 ), LogLevel.BASIC ),
+        i, LogLevel.BASIC ) );
+      if ( i == 0 ) {
+        first = buffer.getLastBufferLineNr();
+      }
+    }
+    Assert.assertEquals( java.util.List.of( first, first + 1 ), dropped );
+
+    buffer.removeChannelFromBuffer( "ch-1" );
+    Assert.assertEquals( "taken out on purpose: not dropped", 2, dropped.size() );
+
+    buffer.removeBufferLinesBefore( Long.MAX_VALUE );
+    Assert.assertEquals( java.util.List.of( first, first + 1, first + 2, first + 4 ), dropped );
+
+    buffer.setDropListener( line -> {
+      throw new IllegalStateException( "a listener never breaks logging" );
+    } );
+    for ( int i = 0; i < 5; i++ ) {
+      buffer.addLogggingEvent( new KettleLoggingEvent( new LogMessage( "more " + i, "ch", LogLevel.BASIC ), i,
+        LogLevel.BASIC ) );
+    }
+    Assert.assertEquals( 3, buffer.size() );
+  }
 }

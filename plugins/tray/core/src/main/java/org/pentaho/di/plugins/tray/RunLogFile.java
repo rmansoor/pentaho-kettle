@@ -62,8 +62,56 @@ final class RunLogFile {
     this.writtenAt = writtenAt;
   }
 
-  /** One run whose log is to be written: its file name, its channel, and when that channel was made (or null). */
-  record Target( String name, java.util.Set<String> channels, Date since ) {
+  /**
+   * One run whose log is to be written: its file name, its channels, when its channel was made (or null), and the
+   * channel of the run Carte holds, whose spill (CWDI-657) has the lines that left the buffer before, or null.
+   */
+  record Target( String name, java.util.Set<String> channels, Date since, String root ) {
+    Target( String name, java.util.Set<String> channels, Date since ) {
+      this( name, channels, since, null );
+    }
+  }
+
+  /** The lines of a spill, oldest first: its file, with the few lines that came out of order merged in. */
+  private static final class SpillLines implements java.io.Closeable {
+    private final java.io.DataInputStream in;
+    private final Iterator<RunLogSpill.Line> late;
+    private RunLogSpill.Line nextFile;
+    private RunLogSpill.Line nextLate;
+    int nr = Integer.MAX_VALUE;
+    byte[] text;
+
+    SpillLines( RunLogSpill.Spill spill ) throws IOException {
+      in = spill.exists() ? new java.io.DataInputStream( new java.io.BufferedInputStream(
+        Files.newInputStream( spill.path() ), 16 * 1024 ) ) : null;
+      late = spill.late().iterator();
+      nextFile = in == null ? null : RunLogSpill.read( in );
+      nextLate = late.hasNext() ? late.next() : null;
+      advance();
+    }
+
+    void advance() throws IOException {
+      RunLogSpill.Line l;
+      if ( nextFile != null && ( nextLate == null || nextFile.nr() <= nextLate.nr() ) ) {
+        l = nextFile;
+        nextFile = RunLogSpill.read( in );
+        if ( nextLate != null && nextLate.nr() == l.nr() ) {
+          nextLate = late.hasNext() ? late.next() : null;
+        }
+      } else {
+        l = nextLate;
+        nextLate = l == null ? null : late.hasNext() ? late.next() : null;
+      }
+      nr = l == null ? Integer.MAX_VALUE : l.nr();
+      text = l == null ? null : l.text();
+    }
+
+    @Override
+    public void close() throws IOException {
+      if ( in != null ) {
+        in.close();
+      }
+    }
   }
 
   /**
@@ -87,30 +135,30 @@ final class RunLogFile {
    *
    * @return for each target, in order, its file, or null when it couldn't be written (nothing of it is left on disk)
    */
-  @SuppressWarnings( "deprecation" ) // the iterator is the only way to read lines with their numbers
   static List<RunLogFile> writeAll( Path folder, LoggingBuffer buffer, List<Target> targets, long now ) {
+    return writeAll( folder, buffer, targets, now, () -> { }, null );
+  }
+
+  /**
+   * As {@link #writeAll(Path, LoggingBuffer, List, long)}, with the lines that left the buffer before (CWDI-657).
+   * The runs' lines still in the buffer are copied first; then {@code afterCopy} runs, so that every line that left
+   * the buffer until then is in its spill; then each file is written from the copy and the spill, in line order, a
+   * line that is in both once.
+   */
+  @SuppressWarnings( "deprecation" ) // the iterator is the only way to read lines with their numbers
+  static List<RunLogFile> writeAll( Path folder, LoggingBuffer buffer, List<Target> targets, long now,
+                                    Runnable afterCopy, RunLogSpill spills ) {
     int n = targets.size();
     Map<String, Integer> owner = new HashMap<>();
-    Path[] texts = new Path[ n ];
-    Path[] indexes = new Path[ n ];
-    OutputStream[] outs = new OutputStream[ n ];
-    DataOutputStream[] idxs = new DataOutputStream[ n ];
-    long[] offsets = new long[ n ];
-    int[] counts = new int[ n ];
-    boolean[] broken = new boolean[ n ];
     for ( int t = 0; t < n; t++ ) {
-      Target target = targets.get( t );
-      for ( String id : target.channels() ) {
+      for ( String id : targets.get( t ).channels() ) {
         owner.putIfAbsent( id, t );
       }
-      texts[ t ] = folder.resolve( target.name() + ".log" );
-      indexes[ t ] = folder.resolve( target.name() + ".idx" );
-      try {
-        outs[ t ] = new BufferedOutputStream( create( texts[ t ] ), 16 * 1024 );
-        idxs[ t ] = new DataOutputStream( new BufferedOutputStream( create( indexes[ t ] ), 4 * 1024 ) );
-      } catch ( IOException | RuntimeException e ) {
-        broken[ t ] = true;
-      }
+    }
+    // 1. the lines still in the buffer: at most the buffer's size in all
+    List<List<RunLogSpill.Line>> copies = new ArrayList<>( n );
+    for ( int t = 0; t < n; t++ ) {
+      copies.add( new ArrayList<>() );
     }
     int last = buffer.getLastBufferLineNr();
     int first = 0;
@@ -127,34 +175,76 @@ final class RunLogFile {
       }
       KettleLoggingEvent event = line.getEvent();
       Integer t = event.getMessage() instanceof LogMessageInterface m ? owner.get( m.getLogChannelId() ) : null;
-      if ( t == null || broken[ t ] ) {
-        continue;
-      }
-      try {
-        byte[] bytes = ( buffer.getLayout().format( event ) + "\n" ).getBytes( StandardCharsets.UTF_8 );
-        idxs[ t ].writeInt( line.getNr() );
-        idxs[ t ].writeLong( offsets[ t ] );
-        outs[ t ].write( bytes );
-        offsets[ t ] += bytes.length;
-        counts[ t ]++;
-      } catch ( IOException | RuntimeException e ) {
-        broken[ t ] = true;
+      if ( t != null ) {
+        copies.get( t ).add( new RunLogSpill.Line( line.getNr(),
+          ( buffer.getLayout().format( event ) + "\n" ).getBytes( StandardCharsets.UTF_8 ) ) );
       }
     }
+    try {
+      afterCopy.run();
+    } catch ( RuntimeException e ) {
+      // the spills are as complete as they are
+    }
+    // 2. each file, from its copy and its spill
     List<RunLogFile> files = new ArrayList<>( n );
     for ( int t = 0; t < n; t++ ) {
-      broken[ t ] |= !close( outs[ t ] ) | !close( idxs[ t ] );
-      if ( broken[ t ] ) {
-        delete( texts[ t ], indexes[ t ] );
+      Target target = targets.get( t );
+      Path text = folder.resolve( target.name() + ".log" );
+      Path index = folder.resolve( target.name() + ".idx" );
+      RunLogSpill.Spill spill = spills == null || target.root() == null ? null : spills.of( target.root() );
+      long offset = 0;
+      int count = 0;
+      int from = first;
+      boolean broken = false;
+      try ( OutputStream out = new BufferedOutputStream( create( text ), 16 * 1024 );
+            DataOutputStream idx = new DataOutputStream( new BufferedOutputStream( create( index ), 4 * 1024 ) );
+            SpillLines spilled = spill == null ? null : new SpillLines( spill ) ) {
+        Iterator<RunLogSpill.Line> copied = copies.get( t ).iterator();
+        RunLogSpill.Line c = copied.hasNext() ? copied.next() : null;
+        if ( spilled != null && spilled.text != null && ( from == 0 || spilled.nr < from ) ) {
+          from = spilled.nr;
+        }
+        while ( c != null || ( spilled != null && spilled.text != null ) ) {
+          int sNr = spilled == null || spilled.text == null ? Integer.MAX_VALUE : spilled.nr;
+          if ( c != null && c.nr() <= sNr ) {
+            offset = append( idx, out, c.nr(), c.text(), offset );
+            if ( c.nr() == sNr ) {
+              spilled.advance(); // in both: it left the buffer while it was copied
+            }
+            c = copied.hasNext() ? copied.next() : null;
+          } else {
+            offset = append( idx, out, sNr, spilled.text, offset );
+            spilled.advance();
+          }
+          count++;
+        }
+        copies.set( t, null );
+      } catch ( IOException | RuntimeException e ) {
+        broken = true;
+      }
+      if ( broken ) {
+        delete( text, index );
         files.add( null );
         continue;
       }
-      // As RunLogReader: the buffer still reaches back to before the run when its oldest line is older than the run.
-      Date since = targets.get( t ).since();
+      // As RunLogReader: the log is whole when the buffer's oldest line is older than the run, or it is the first ever;
+      // or when every line of the run that left the buffer is in its spill (CWDI-657)
+      Date since = target.since();
       boolean complete = first != 0 && ( first == 1 || since != null && firstAt < since.getTime() );
-      files.add( new RunLogFile( texts[ t ], indexes[ t ], first, last, !complete, counts[ t ], offsets[ t ], now ) );
+      if ( !complete && spills != null && target.root() != null && spills.whole( target.root(), since ) ) {
+        complete = true;
+      }
+      files.add( new RunLogFile( text, index, complete ? 1 : from, last, !complete, count, offset, now ) );
     }
     return files;
+  }
+
+  private static long append( DataOutputStream idx, OutputStream out, int nr, byte[] bytes, long offset )
+    throws IOException {
+    idx.writeInt( nr );
+    idx.writeLong( offset );
+    out.write( bytes );
+    return offset + bytes.length;
   }
 
   private static boolean close( java.io.Closeable c ) {
