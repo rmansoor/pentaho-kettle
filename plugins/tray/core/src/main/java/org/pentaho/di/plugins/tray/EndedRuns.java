@@ -72,8 +72,32 @@ final class EndedRuns {
   static final int BATCH = 200;
 
   /** One run Carte holds that has ended. */
-  record Ended( String kind, String carteId, String channelId, Date since, Instant endedAt, Runnable beforeRelease,
-                Runnable remove ) {
+  record Ended( String kind, String carteId, String channelId, List<String> channels, Date since, Instant endedAt,
+                Runnable beforeRelease, Runnable remove ) {
+  }
+
+  /**
+   * The channels of each run, noted when it ended. Kettle's registry purge drops the oldest entries when it holds more
+   * than it should; on a busy worker that can be an ended run's before its log is moved, and then its lines could no
+   * longer be told apart.
+   */
+  private static final Map<Object, List<String>> CHANNELS =
+    java.util.Collections.synchronizedMap( new java.util.WeakHashMap<>() );
+
+  /** A run Carte holds has ended: its channels are noted. */
+  static void ended( Object run, String channelId ) {
+    if ( channelId != null ) {
+      CHANNELS.put( run, List.copyOf( LoggingRegistry.getInstance().getLogChannelChildren( channelId ) ) );
+    }
+  }
+
+  /** The channels noted when the run ended, with those the registry knows now. */
+  static java.util.Set<String> channels( List<String> noted, String channelId ) {
+    java.util.Set<String> all = new java.util.HashSet<>( LoggingRegistry.getInstance().getLogChannelChildren( channelId ) );
+    if ( noted != null ) {
+      all.addAll( noted );
+    }
+    return all;
   }
 
   /** What Carte holds. Separate so this can be tested without Carte. */
@@ -343,7 +367,8 @@ final class EndedRuns {
     }
     List<RunLogFile.Target> targets = new ArrayList<>( batch.size() );
     for ( Ended e : batch ) {
-      targets.add( new RunLogFile.Target( name( key( e.kind(), e.carteId() ) ), e.channelId(), e.since() ) );
+      targets.add( new RunLogFile.Target( name( key( e.kind(), e.carteId() ) ), channels( e.channels(), e.channelId() ),
+        e.since() ) );
     }
     TURNS.writeLock().lock();
     try {
@@ -369,7 +394,7 @@ final class EndedRuns {
           continue;
         }
         lines += file.lines();
-        channels.addAll( LoggingRegistry.getInstance().getLogChannelChildren( e.channelId() ) );
+        channels.addAll( targets.get( i ).channels() );
         roots.add( e.channelId() );
       }
       try {
@@ -437,7 +462,8 @@ final class EndedRuns {
           Trans trans = transformations.getTransformation( entry );
           if ( trans != null && trans.isFinishedOrStopped()
             && !trans.isRunning() ) {
-            out.add( new Ended( "trans", entry.getId(), trans.getLogChannelId(), since( trans.getLogChannelId() ),
+            out.add( new Ended( "trans", entry.getId(), trans.getLogChannelId(), CHANNELS.get( trans ),
+              since( trans.getLogChannelId() ),
               RunEnds.endOf( trans, instant( trans.getCurrentDate() ) ), () -> RunErrors.of( trans, true ),
               () -> {
                 transformations.removeTransformation( entry );
@@ -449,7 +475,8 @@ final class EndedRuns {
           Job job = jobs.getJob( entry );
           if ( job != null && ( job.isFinished() || job.isStopped() )
             && !job.isActive() ) {
-            out.add( new Ended( "job", entry.getId(), job.getLogChannelId(), since( job.getLogChannelId() ),
+            out.add( new Ended( "job", entry.getId(), job.getLogChannelId(), CHANNELS.get( job ),
+              since( job.getLogChannelId() ),
               RunEnds.endOf( job, instant( job.getCurrentDate() ) ), () -> RunErrors.of( job, true ),
               () -> {
                 LoggingRegistry.getInstance().removeLogChannelFileWriterBuffer( job.getLogChannelId() );

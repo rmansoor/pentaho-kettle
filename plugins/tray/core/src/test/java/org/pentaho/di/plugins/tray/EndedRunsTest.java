@@ -99,7 +99,11 @@ public class EndedRunsTest {
   }
 
   private EndedRuns.Ended ended( String carteId, String channelId, long endedAt ) {
-    return new EndedRuns.Ended( "trans", carteId, channelId, null, Instant.ofEpochMilli( endedAt ),
+    return ended( carteId, channelId, null, endedAt );
+  }
+
+  private EndedRuns.Ended ended( String carteId, String channelId, List<String> noted, long endedAt ) {
+    return new EndedRuns.Ended( "trans", carteId, channelId, noted, null, Instant.ofEpochMilli( endedAt ),
       remembered::incrementAndGet, () -> {
         removed.incrementAndGet();
         ended.removeIf( e -> e.carteId().equals( carteId ) );
@@ -241,6 +245,27 @@ public class EndedRunsTest {
       assertEquals( 0, linesInBuffer( ids.get( i ) ) );
     }
     assertEquals( 10, linesInBuffer( neighbour ) );
+  }
+
+  /**
+   * Live: at about 60 runs a second, Kettle's registry purge dropped the entries of ended runs before their logs were
+   * moved, and 729 of 1,000 files were empty. The channels noted at the run's end still find its lines.
+   */
+  @Test
+  public void theChannelsNotedAtTheEndFindTheLinesAfterTheRegistryPurgedThem() {
+    EndedRuns store = store( 1L << 30 );
+    String id = run( "purged", 20 );
+    List<String> noted = List.copyOf( LoggingRegistry.getInstance().getLogChannelChildren( id ) );
+    LoggingRegistry.getInstance().removeIncludingChildren( id ); // what the purge does
+    ended.add( ended( "p", id, noted, clock.get() ) );
+    clock.addAndGet( EndedRuns.SETTLE_MS );
+    store.sweep( carte, false );
+    assertEquals( 20, store.file( "trans", "p" ).lines() );
+    int left = 0;
+    for ( java.util.Iterator<org.pentaho.di.core.logging.BufferLine> it = buffer().getBufferIterator(); it.hasNext(); ) {
+      left += String.valueOf( it.next().getEvent().getMessage() ).contains( "purged line" ) ? 1 : 0;
+    }
+    assertEquals( "its lines left the buffer too", 0, left );
   }
 
   @Test

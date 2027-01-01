@@ -63,7 +63,7 @@ final class RunLogFile {
   }
 
   /** One run whose log is to be written: its file name, its channel, and when that channel was made (or null). */
-  record Target( String name, String channelId, Date since ) {
+  record Target( String name, java.util.Set<String> channels, Date since ) {
   }
 
   /**
@@ -73,7 +73,8 @@ final class RunLogFile {
    */
   static RunLogFile write( Path folder, String name, LoggingBuffer buffer, String channelId, Date since, long now )
     throws IOException {
-    RunLogFile file = writeAll( folder, buffer, List.of( new Target( name, channelId, since ) ), now ).get( 0 );
+    RunLogFile file = writeAll( folder, buffer, List.of( new Target( name,
+      new java.util.HashSet<>( LoggingRegistry.getInstance().getLogChannelChildren( channelId ) ), since ) ), now ).get( 0 );
     if ( file == null ) {
       throw new IOException( "couldn't write " + name );
     }
@@ -99,7 +100,7 @@ final class RunLogFile {
     boolean[] broken = new boolean[ n ];
     for ( int t = 0; t < n; t++ ) {
       Target target = targets.get( t );
-      for ( String id : LoggingRegistry.getInstance().getLogChannelChildren( target.channelId() ) ) {
+      for ( String id : target.channels() ) {
         owner.putIfAbsent( id, t );
       }
       texts[ t ] = folder.resolve( target.name() + ".log" );

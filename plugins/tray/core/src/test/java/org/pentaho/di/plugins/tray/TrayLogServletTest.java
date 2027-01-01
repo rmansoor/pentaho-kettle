@@ -191,7 +191,7 @@ public class TrayLogServletTest {
       new LogChannel( "test" ), () -> 100_000L, 0, 3_600_000L, 1L << 30 );
     EndedRuns.use( store );
     java.util.List<EndedRuns.Ended> ended = new java.util.ArrayList<>( java.util.List.of( new EndedRuns.Ended( "job",
-      "carte-1", root, null, java.time.Instant.ofEpochMilli( 0 ), () -> { }, () -> { } ) ) );
+      "carte-1", root, null, null, java.time.Instant.ofEpochMilli( 0 ), () -> { }, () -> { } ) ) );
     assertEquals( 1, store.sweep( new EndedRuns.Runs() {
       @Override public java.util.List<EndedRuns.Ended> ended() {
         return ended;
