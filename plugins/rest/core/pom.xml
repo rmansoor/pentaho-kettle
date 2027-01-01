@@ -15,8 +15,8 @@
   <name>PDI Rest Plugin Core</name>
   <properties>
     <pdi.version>3.0.0-SNAPSHOT</pdi.version>
-    <pentaho-metaverse.version>2.0.0-SNAPSHOT</pentaho-metaverse.version>
-    <platform.version>2.0.0-SNAPSHOT</platform.version>
+    <pentaho-metaverse.version>${metaverse-api.version}</pentaho-metaverse.version>
+    <platform.version>${platform-spring7.version}</platform.version>
     <commons-lang.version>2.6</commons-lang.version>
     <javax.ws.rs-api.version>2.0</javax.ws.rs-api.version>
     <json-simple.version>1.1</json-simple.version>
@@ -180,18 +180,6 @@
       <groupId>pentaho</groupId>
       <artifactId>pentaho-metaverse-api</artifactId>
       <version>${pentaho-metaverse.version}</version>
-      <scope>provided</scope>
-      <exclusions>
-        <exclusion>
-          <groupId>*</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>pentaho</groupId>
-      <artifactId>pentaho-platform-core</artifactId>
-      <version>${platform.version}</version>
       <scope>provided</scope>
       <exclusions>
         <exclusion>

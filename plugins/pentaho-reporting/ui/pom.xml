@@ -13,7 +13,6 @@
   <artifactId>pentaho-reporting-plugins-ui</artifactId>
   <name>PDI Pentaho Reporting Plugins UI</name>
   <properties>
-    <pentaho-reporting.version>2.0.0-SNAPSHOT</pentaho-reporting.version>
   </properties>
 
   <dependencies>
