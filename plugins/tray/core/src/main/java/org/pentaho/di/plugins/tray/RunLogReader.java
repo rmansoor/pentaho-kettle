@@ -142,6 +142,14 @@ final class RunLogReader {
 
   /** The start of a line that doesn't fit, at most 3 bytes a char so it surely fits, and no half surrogate pair. */
   private String cut( String line ) {
+    return cut( line, maxBytes );
+  }
+
+  /** The start of a line too long for a page of {@code maxBytes}; also for the pages of {@link RunLogFile}. */
+  static String cut( String line, int maxBytes ) {
+    if ( line.endsWith( "\n" ) ) {
+      line = line.substring( 0, line.length() - 1 );
+    }
     int end = Math.min( line.length(), Math.max( 0, maxBytes / 3 - CUT.length() - 1 ) );
     if ( end > 0 && Character.isHighSurrogate( line.charAt( end - 1 ) ) ) {
       end--;

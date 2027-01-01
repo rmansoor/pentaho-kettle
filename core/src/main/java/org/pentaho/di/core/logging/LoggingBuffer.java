@@ -282,6 +282,21 @@ public class LoggingBuffer {
     }*/
   }
 
+  /**
+   * [helix] CWDI-646: removes the lines of all these channels in one pass over the buffer, instead of one pass per
+   * channel.
+   */
+  public void removeChannelsFromBuffer( java.util.Collection<String> ids ) {
+    if ( ids == null || ids.isEmpty() ) {
+      return;
+    }
+    java.util.Set<String> set = ids instanceof java.util.Set ? (java.util.Set<String>) ids : new java.util.HashSet<>( ids );
+    buffer.values().stream().filter( line -> set.contains( getLogChId( line ) ) ).forEach( line -> buffer.remove( line.getNr() ) );
+    for ( String id : set ) {
+      tailMap.remove( id );
+    }
+  }
+
   public int size() {
     return buffer.size();
   }

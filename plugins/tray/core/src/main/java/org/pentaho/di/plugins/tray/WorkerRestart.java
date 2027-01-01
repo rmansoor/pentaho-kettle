@@ -174,18 +174,8 @@ final class WorkerRestart {
       }
 
       @Override public void dropEnded() {
-        for ( CarteObjectEntry e : new ArrayList<>( transformations.getTransformationObjects() ) ) {
-          Trans t = transformations.getTransformation( e );
-          if ( t == null || t.isFinishedOrStopped() && !t.isRunning() ) {
-            transformations.removeTransformation( e );
-          }
-        }
-        for ( CarteObjectEntry e : new ArrayList<>( jobs.getJobObjects() ) ) {
-          Job j = jobs.getJob( e );
-          if ( j == null || !j.isActive() ) {
-            jobs.removeJob( e );
-          }
-        }
+        // CWDI-645: their logs move to files first, and their lines and registry entries leave Kettle's buffer
+        EndedRuns.releaseAllNow( transformations, jobs );
       }
 
       @Override public void resetGuard() {
