@@ -113,18 +113,25 @@ public class LicencesTest {
   }
 
   @Test
-  public void electionFollowsTheReviewersRules() {
-    // HAPI: MPL 1.1 or GPL; only the MPL is allowed
-    assertEquals( "MPL-1.1", Licences.elect( List.of( "GPL", "MPL-1.1" ) ) );
-    // openrtf: LGPL 3.0 or MPL 2.0; only the MPL is allowed
-    assertEquals( "MPL-2.0", Licences.elect( List.of( "LGPL-3.0", "MPL-2.0" ) ) );
-    // Jakarta, Glassfish: EPL 2.0 or GPL with classpath exception
+  public void electionIsTheMostPermissiveOffered() {
+    // reviewer 2027-01-01: Apache 2.0, MIT, BSD, then EPL 2.0, MPL 2.0, CDDL 1.1, then the pom's order
+    assertEquals( "Apache-2.0", Licences.elect( List.of( "EPL-2.0", "Apache-2.0" ) ) ); // Jetty
+    assertEquals( "Apache-2.0", Licences.elect( List.of( "MPL-1.1", "LGPL-2.1", "Apache-2.0" ) ) ); // javassist
+    assertEquals( "Apache-2.0", Licences.elect( List.of( "MIT", "Apache-2.0" ) ) );
+    assertEquals( "MIT", Licences.elect( List.of( "BSD", "MIT" ) ) );
+    assertEquals( "BSD", Licences.elect( List.of( "EPL-2.0", "BSD" ) ) );
+    assertEquals( "BSD", Licences.elect( List.of( "BSD", "ISC" ) ) ); // jsch
+    assertEquals( "EPL-2.0", Licences.elect( List.of( "MPL-2.0", "EPL-2.0" ) ) );
     assertEquals( "EPL-2.0", Licences.elect( List.of( "EPL-2.0", "GPL-2.0-with-classpath-exception", "EDL-1.0" ) ) );
-    // Jersey: the list also names the licences of bundled parts
-    assertEquals( "EPL-2.0", Licences.elect(
-      List.of( "EPL-2.0", "GPL-2.0-with-classpath-exception", "EDL-1.0", "BSD", "Apache-2.0", "Public-Domain", "MIT",
-        "W3C" ) ) );
-    assertEquals( "Apache-2.0", Licences.elect( List.of( "EPL-1.0", "Apache-2.0" ) ) );
+    assertEquals( "MPL-2.0", Licences.elect( List.of( "LGPL-2.1", "MPL-2.0" ) ) ); // openpdf
+    assertEquals( "MPL-2.0", Licences.elect( List.of( "CDDL", "MPL-2.0" ) ) );
+    assertEquals( "CDDL", Licences.elect( List.of( "CDDL", "GPL-2.0-with-classpath-exception" ) ) ); // Jersey 1
+    // HAPI: MPL 1.1 is the only allowed one (the GPL is not); openrtf: MPL 2.0 (LGPL 3.0 is not allowed)
+    assertEquals( "MPL-1.1", Licences.elect( List.of( "GPL", "MPL-1.1" ) ) );
+    assertEquals( "MPL-2.0", Licences.elect( List.of( "LGPL-3.0", "MPL-2.0" ) ) );
+    // not in the order list: the pom's order decides
+    assertEquals( "EPL-1.0", Licences.elect( List.of( "EPL-1.0", "EDL-1.0" ) ) );
+    assertEquals( "EDL-1.0", Licences.elect( List.of( "EDL-1.0", "EPL-1.0" ) ) );
     // nothing to elect with one licence, or when none is allowed
     assertNull( Licences.elect( List.of( "EPL-2.0" ) ) );
     assertNull( Licences.elect( List.of( "GPL", "LGPL-3.0" ) ) );
