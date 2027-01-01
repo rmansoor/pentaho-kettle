@@ -15,7 +15,6 @@
   </parent>
 
   <properties>
-    <encryption-support.version>2.0.0-SNAPSHOT</encryption-support.version>
   </properties>
 
   <dependencies>
@@ -66,36 +65,6 @@
       </build>
     </profile>
 
-    <profile>
-      <id>osgi</id>
-      <activation>
-        <property>
-          <name>osgi</name>
-        </property>
-      </activation>
-      <build>
-        <plugins>
-          <plugin>
-            <artifactId>maven-assembly-plugin</artifactId>
-            <executions>
-              <execution>
-                <id>assembly_package</id>
-                <phase>package</phase>
-                <goals>
-                  <goal>single</goal>
-                </goals>
-                <configuration>
-                  <descriptors>
-                    <desciptor>${basedir}/src/assemblies/assembly-osgi.xml</desciptor>
-                  </descriptors>
-                  <appendAssemblyId>true</appendAssemblyId>
-                </configuration>
-              </execution>
-            </executions>
-          </plugin>
-        </plugins>
-      </build>
-    </profile>
 
   </profiles>
 </project>

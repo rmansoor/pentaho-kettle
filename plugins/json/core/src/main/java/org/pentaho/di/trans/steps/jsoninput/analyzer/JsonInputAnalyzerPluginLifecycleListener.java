@@ -27,7 +27,7 @@ import org.pentaho.di.core.lifecycle.LifeEventHandler;
 import org.pentaho.di.core.lifecycle.LifecycleException;
 import org.pentaho.di.core.lifecycle.LifecycleListener;
 import org.pentaho.metaverse.api.analyzer.kettle.step.IStepExternalResourceConsumer;
-import org.pentaho.platform.engine.core.system.PentahoSystem;
+import com.crosswalkdata.dataflow.platform.PlatformObjects;
 
 @LifecyclePlugin( id = "JsonInputAnalyzerPlugin", name = "JsonInputAnalyzerPlugin" )
 public class JsonInputAnalyzerPluginLifecycleListener implements LifecycleListener {
@@ -41,10 +41,10 @@ public class JsonInputAnalyzerPluginLifecycleListener implements LifecycleListen
     final IStepExternalResourceConsumer consumer = new JsonInputExternalResourceConsumer();
     analyzer.setExternalResourceConsumer( consumer );
 
-    // register the analyzer with PentahoSystem
-    PentahoSystem.registerObject( analyzer );
-    // register the consumer with PentahoSystem
-    PentahoSystem.registerObject( consumer );
+    // register the analyzer with the platform, if present
+    PlatformObjects.register( analyzer );
+    // register the consumer with the platform, if present
+    PlatformObjects.register( consumer );
   }
 
 

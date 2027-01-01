@@ -145,7 +145,7 @@
     <dependency>
       <groupId>org.pentaho</groupId>
       <artifactId>pentaho-encryption-support</artifactId>
-      <version>${pdi.version}</version>
+      <version>${encryption-support.version}</version>
       <scope>provided</scope>
     </dependency>
     <dependency>

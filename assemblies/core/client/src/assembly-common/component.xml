@@ -39,15 +39,6 @@
     </dependencySet>
     <dependencySet>
       <includes>
-        <include>org.eclipse.swt:*.win32.x86</include>
-      </includes>
-      <outputDirectory>libswt/win32</outputDirectory>
-      <outputFileNameMapping>swt.jar</outputFileNameMapping>
-      <useTransitiveDependencies>false</useTransitiveDependencies>
-      <useProjectArtifact>false</useProjectArtifact>
-    </dependencySet>
-    <dependencySet>
-      <includes>
         <include>org.eclipse.platform:*.win32.x86_64</include>
       </includes>
       <outputDirectory>libswt/win64</outputDirectory>
@@ -70,21 +61,6 @@
       </includes>
       <outputDirectory>libswt/osx64_aarch</outputDirectory>
       <outputFileNameMapping>swt.jar</outputFileNameMapping>
-      <useTransitiveDependencies>false</useTransitiveDependencies>
-      <useProjectArtifact>false</useProjectArtifact>
-    </dependencySet>
-    <!-- licenses -->
-    <dependencySet>
-      <includes>
-        <include>pentaho:oss-licenses:zip</include>
-      </includes>
-      <unpack>true</unpack>
-      <unpackOptions>
-        <includes>
-          <include>PentahoDataIntegration_OSS_Licenses.html</include>
-        </includes>
-      </unpackOptions>
-      <outputDirectory>.</outputDirectory>
       <useTransitiveDependencies>false</useTransitiveDependencies>
       <useProjectArtifact>false</useProjectArtifact>
     </dependencySet>

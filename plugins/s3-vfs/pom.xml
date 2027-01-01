@@ -23,7 +23,7 @@
   <properties>
     <pdi.version>${project.version}</pdi.version>
     <!-- other components (pdi-build stamps their released versions) -->
-    <pentaho-metaverse.version>2.0.0-SNAPSHOT</pentaho-metaverse.version>
+    <pentaho-metaverse.version>${metaverse-api.version}</pentaho-metaverse.version>
     <pentaho-hadoop-shims.version>2.0.0-SNAPSHOT</pentaho-hadoop-shims.version>
     <dependency.mockito.revision>${mockito-all.version}</dependency.mockito.revision>
     <dependency.hamcrest.revision>1.3</dependency.hamcrest.revision>
