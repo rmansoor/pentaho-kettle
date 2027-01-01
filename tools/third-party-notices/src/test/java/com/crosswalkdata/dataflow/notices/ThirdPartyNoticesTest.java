@@ -312,4 +312,45 @@ public class ThirdPartyNoticesTest {
     assertTrue( hapiBlock, hapiBlock.contains( "Licence: MPL-1.1 OR GPL" ) ); // the alternatives stay listed
     assertFalse( plainBlock, plainBlock.contains( "Used under" ) );
   }
+  private static String offers( String... names ) {
+    StringBuilder sb = new StringBuilder( "<licenses>" );
+    for ( String n : names ) {
+      sb.append( "<license><name>" ).append( n ).append( "</name></license>" );
+    }
+    return sb.append( "</licenses>" ).toString();
+  }
+
+  @Test
+  public void electionRuleAndGroupOverride() throws IOException {
+    // Jersey 2 lists EPL 2.0 and, for bundled parts, Apache 2.0: the rule would pick Apache, the override pins EPL
+    byte[] jersey = mavenJar( "org.glassfish.jersey.core", "jersey-client", "2.38",
+      offers( "EPL 2.0", "Apache License, 2.0", "MIT license" ), Map.of() );
+    byte[] jetty = mavenJar( "org.eclipse.jetty", "jetty-http", "12", offers( "EPL-2.0", "Apache-2.0" ), Map.of() );
+    ThirdPartyNotices rule = new ThirdPartyNotices( null, Map.of() );
+    assertEquals( "Apache-2.0", rule.scanJar( "lib/jersey-client.jar", jersey ).elected );
+    assertEquals( "Apache-2.0", rule.scanJar( "lib/jetty-http.jar", jetty ).elected );
+
+    ThirdPartyNotices pinned = new ThirdPartyNotices( null, Map.of( "elect:org.glassfish.jersey", "EPL-2.0" ) );
+    ThirdPartyNotices.JarInfo info = pinned.scanJar( "lib/jersey-client.jar", jersey );
+    assertEquals( "EPL-2.0", info.elected );
+    assertTrue( info.electedByOverride );
+    String notices = ThirdPartyNotices.notices( List.of( info ) );
+    assertTrue( notices, notices.contains( "Used under: EPL-2.0  (elected by a reviewed override" ) );
+    // the prefix names a group or a parent group, not a string prefix: org.glassfish.jersey doesn't match "…jerseyfoo"
+    byte[] other = mavenJar( "org.glassfish.jerseyfoo", "x", "1", offers( "EPL 2.0", "Apache License, 2.0" ), Map.of() );
+    assertEquals( "Apache-2.0", pinned.scanJar( "lib/x.jar", other ).elected );
+    // Jetty isn't affected by the Jersey override
+    assertEquals( "Apache-2.0", pinned.scanJar( "lib/jetty-http.jar", jetty ).elected );
+  }
+
+  @Test
+  public void electionOverrideMustNameALicenceTheJarLists() throws IOException {
+    byte[] jar = mavenJar( "org.example", "x", "1", offers( "EPL 2.0", "Apache License, 2.0" ), Map.of() );
+    try {
+      new ThirdPartyNotices( null, Map.of( "elect:org.example", "MPL-2.0" ) ).scanJar( "lib/x.jar", jar );
+      fail( "an override that names a licence the jar does not list must fail" );
+    } catch ( IllegalStateException expected ) {
+      assertTrue( expected.getMessage(), expected.getMessage().contains( "does not list" ) );
+    }
+  }
 }
