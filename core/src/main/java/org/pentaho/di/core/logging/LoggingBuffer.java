@@ -55,6 +55,8 @@ public class LoggingBuffer {
 
   private List<KettleLoggingEventListener> eventListeners;
   private volatile UnaryOperator<KettleLoggingEvent> filter;
+  /** [helix] CWDI-657: hears of each line dropped for the buffer's size or age. */
+  private volatile java.util.function.Consumer<BufferLine> dropListener;
 
   private LoggingRegistry loggingRegistry = LoggingRegistry.getInstance();
 
@@ -216,7 +218,10 @@ public class LoggingBuffer {
       BufferLine bufferLine = new BufferLine( event );
       buffer.put( bufferLine.getNr(), bufferLine );
       while ( bufferSize > 0 && buffer.size() > bufferSize ) {
-        buffer.remove( buffer.firstKey() );
+        Map.Entry<Integer, BufferLine> oldest = buffer.pollFirstEntry();
+        if ( oldest != null ) {
+          dropped( oldest.getValue() );
+        }
       }
     }
   }
@@ -358,7 +363,32 @@ public class LoggingBuffer {
   }
 
   public void removeBufferLinesBefore( long minTimeBoundary ) {
-    buffer.values().stream().filter( v -> v.getEvent().timeStamp < minTimeBoundary ).forEach( v -> buffer.remove( v.getNr() ) );
+    buffer.values().stream().filter( v -> v.getEvent().timeStamp < minTimeBoundary ).forEach( v -> {
+      if ( buffer.remove( v.getNr() ) != null ) {
+        dropped( v );
+      }
+    } );
+  }
+
+  /**
+   * [helix] CWDI-657: sets what hears of each line the buffer drops because it is full or the line is too old (not of
+   * lines taken out on purpose, as a channel's). It is called on the thread that logged, and must not block.
+   *
+   * @param listener the listener, or null for none
+   */
+  public void setDropListener( java.util.function.Consumer<BufferLine> listener ) {
+    this.dropListener = listener;
+  }
+
+  private void dropped( BufferLine line ) {
+    java.util.function.Consumer<BufferLine> listener = dropListener;
+    if ( listener != null ) {
+      try {
+        listener.accept( line );
+      } catch ( RuntimeException e ) {
+        // a listener never breaks logging
+      }
+    }
   }
 
   public void addLogggingEvent( KettleLoggingEvent event ) {

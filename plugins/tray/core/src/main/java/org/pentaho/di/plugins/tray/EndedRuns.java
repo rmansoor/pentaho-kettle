@@ -145,6 +145,8 @@ final class EndedRuns {
   /** keys of runs whose log couldn't be written: they are left to Carte's purge, as before. */
   private final Map<String, Boolean> failed = new HashMap<>();
   private long bytes;
+  /** The lines of runs that left the buffer before their run ended (CWDI-657). */
+  final RunLogSpill spill;
 
   EndedRuns( Path folder, LoggingBuffer buffer, LogChannelInterface log, LongSupplier clock, long graceMs, long keepMs,
              long maxBytes ) {
@@ -155,6 +157,7 @@ final class EndedRuns {
     this.graceMs = graceMs;
     this.keepMs = keepMs;
     this.maxBytes = maxBytes;
+    this.spill = new RunLogSpill( folder, maxBytes, clock );
   }
 
   // ---- the running instance ----
@@ -182,6 +185,7 @@ final class EndedRuns {
     }
     running = new EndedRuns( folder, KettleLogStore.getAppender(), log, System::currentTimeMillis,
       Math.max( 0, grace ) * 60_000L, hours * 3_600_000L, Math.max( 1, mb ) << 20 );
+    boolean tapped = running.spill.tap( running.buffer );
     Runs carte = carte( transformations, jobs );
     loop = Executors.newSingleThreadScheduledExecutor( r -> {
       Thread t = new Thread( r, "tray-ended-runs" );
@@ -195,11 +199,15 @@ final class EndedRuns {
       store.sweep( carte, false );
     };
     log.logBasic( "An ended run's log moves to a file " + SETTLE_MS / 1000 + " s after its end, kept " + hours
-      + " h (at most " + mb + " MB); the run leaves Carte " + Math.max( 0, grace ) + " min after its end (CWDI-645)" );
+      + " h (at most " + mb + " MB); the run leaves Carte " + Math.max( 0, grace ) + " min after its end (CWDI-645)"
+      + ( tapped ? "; lines that leave the log buffer before then are kept for it (CWDI-657)" : "" ) );
   }
 
   static synchronized void stop() {
     look = null;
+    if ( running != null ) {
+      running.spill.untap();
+    }
     if ( loop != null ) {
       loop.shutdownNow();
       loop = null;
@@ -322,6 +330,7 @@ final class EndedRuns {
             // the log couldn't be kept: the run goes anyway, as Carte's purge would take it
             e.remove().run();
             KettleLogStore.discardLines( e.channelId(), false );
+            spill.drop( e.channelId() );
             forget( key );
             removed++;
           }
@@ -385,11 +394,11 @@ final class EndedRuns {
     List<RunLogFile.Target> targets = new ArrayList<>( batch.size() );
     for ( Ended e : batch ) {
       targets.add( new RunLogFile.Target( name( key( e.kind(), e.carteId() ) ), channels( e.channels(), e.channelId() ),
-        e.since() ) );
+        e.since(), e.channelId() ) );
     }
     TURNS.writeLock().lock();
     try {
-      List<RunLogFile> written = RunLogFile.writeAll( folder, buffer, targets, at );
+      List<RunLogFile> written = RunLogFile.writeAll( folder, buffer, targets, at, () -> spill.flush( 10_000 ), spill );
       java.util.Set<String> channels = new java.util.HashSet<>();
       List<String> roots = new ArrayList<>();
       int lines = 0;
@@ -411,6 +420,7 @@ final class EndedRuns {
           continue;
         }
         lines += file.lines();
+        spill.drop( e.channelId() );
         channels.addAll( targets.get( i ).channels() );
         roots.add( e.channelId() );
       }
@@ -458,6 +468,7 @@ final class EndedRuns {
       }
     }
     drop.forEach( RunLogFile::delete );
+    spill.expire( at - keepMs );
   }
 
   synchronized int fileCount() {
