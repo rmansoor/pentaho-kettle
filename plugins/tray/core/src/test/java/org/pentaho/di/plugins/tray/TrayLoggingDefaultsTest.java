@@ -48,6 +48,7 @@ public class TrayLoggingDefaultsTest {
       assertEquals( "240", System.getProperty( Const.KETTLE_MAX_LOG_TIMEOUT_IN_MINUTES ) );
       LoggingBuffer buffer = KettleLogStore.getAppender();
       assertEquals( 50_000, buffer.getMaxNrLines() );
+      assertEquals( 20_000, buffer.getMaxNrLinesPerRun() ); // CWDI-650
       LogChannel channel = new LogChannel( "CWDI-642 test" );
       for ( int i = 0; i < 20_000; i++ ) {
         channel.logBasic( "line " + i );
@@ -97,7 +98,8 @@ public class TrayLoggingDefaultsTest {
     assertEquals( "500", p.getProperty( Const.KETTLE_MAX_JOB_ENTRIES_LOGGED ) );
     assertEquals( "60", p.getProperty( Const.KETTLE_CARTE_OBJECT_TIMEOUT_MINUTES ) );
     assertEquals( "Y", p.getProperty( Const.KETTLE_DISCARD_CHILD_LOG ) ); // CWDI-655
-    assertEquals( 7, report.size() );
+    assertEquals( "20000", p.getProperty( Const.KETTLE_MAX_LOG_LINES_PER_RUN ) ); // CWDI-650
+    assertEquals( 8, report.size() );
     assertTrue( report.get( 0 ).endsWith( "(set here)" ) );
   }
 

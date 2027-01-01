@@ -58,12 +58,24 @@ final class RunLogReader {
       return new Page( "", fromLine, true, false );
     }
     BufferLine first = lines.next();
+    int capped = cappedBelow( channelId );
     if ( fromLine > 0 ) {
-      return forward( channelId, fromLine, first.getNr(), last );
+      return forward( channelId, fromLine, Math.max( first.getNr(), capped ), last );
     }
-    // The buffer still reaches back to before the run when its oldest line is older than the run.
-    boolean complete = first.getNr() == 1 || since != null && first.getEvent().getTimeStamp() < since.getTime();
+    // The buffer still reaches back to before the run when its oldest line is older than the run, and the run's own
+    // cap (KETTLE_MAX_LOG_LINES_PER_RUN, CWDI-650) took none of its lines.
+    boolean complete = capped == 0
+      && ( first.getNr() == 1 || since != null && first.getEvent().getTimeStamp() < since.getTime() );
     return end( channelId, first.getNr(), last, !complete );
+  }
+
+  /** The number below which the run's own cap took lines out, or 0 (also on a Kettle core without the cap). */
+  private int cappedBelow( String channelId ) {
+    try {
+      return buffer.getRunCapFirstLineNr( channelId );
+    } catch ( NoSuchMethodError olderKettle ) {
+      return 0;
+    }
   }
 
   /** The last lines that fit, in order. */
@@ -88,7 +100,11 @@ final class RunLogReader {
     return new Page( String.join( "", kept ), last + 1, lost, false );
   }
 
-  /** The lines from {@code from} on, as many as fit. */
+  /**
+   * The lines from {@code from} on, as many as fit.
+   *
+   * @param first lines of the run before this one may have left the buffer
+   */
   private Page forward( String channelId, int from, int first, int last ) {
     boolean lost = from < first;
     StringBuilder text = new StringBuilder();

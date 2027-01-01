@@ -21,6 +21,11 @@ public class BufferLine {
 
   private int nr;
   private KettleLoggingEvent event;
+  /**
+   * [helix] CWDI-650: the run this line counts against, when runs are capped. Set before the line enters the buffer,
+   * which publishes it to other threads.
+   */
+  LoggingBuffer.RunLines run;
 
   public BufferLine( KettleLoggingEvent event ) {
     this.event = event;

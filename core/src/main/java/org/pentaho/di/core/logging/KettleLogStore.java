@@ -164,6 +164,9 @@ public class KettleLogStore {
     } else {
       store = new KettleLogStore( maxSize, maxLogTimeoutMinutes, redirectStdOut, redirectStdErr );
     }
+    // [helix] CWDI-650: the cap per run comes from its own setting, whoever sized the buffer
+    store.appender.setMaxNrLinesPerRun(
+      Const.toInt( EnvUtil.getSystemProperty( Const.KETTLE_MAX_LOG_LINES_PER_RUN ), 0 ) );
     initialized.set( true );
   }
 
