@@ -411,8 +411,14 @@ public final class ThirdPartyNotices {
       .append( LICENCES_DIR ).append( "<artifact>/.\n\n" );
     for ( Map.Entry<String, List<JarInfo>> e : byArtifact.entrySet() ) {
       JarInfo first = e.getValue().get( 0 );
-      sb.append( e.getKey() ).append( '\n' )
-        .append( "  Licence: " ).append( String.join( " OR ", first.licenceIds ) )
+      sb.append( e.getKey() ).append( '\n' );
+      String elected = Licences.elect( first.licenceIds );
+      if ( elected != null ) {
+        sb.append( "  Used under: " ).append( elected )
+          .append( "  (elected from the licences listed below; a licence listed for a bundled part keeps applying to"
+            + " that part)\n" );
+      }
+      sb.append( "  Licence: " ).append( String.join( " OR ", first.licenceIds ) )
         .append( "  (" ).append( first.source ).append( ": " ).append( String.join( "; ", first.licenceNames ) )
         .append( ")\n" );
       if ( !first.licenceFiles.isEmpty() ) {
