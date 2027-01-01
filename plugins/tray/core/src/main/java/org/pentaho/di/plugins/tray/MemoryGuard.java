@@ -65,7 +65,12 @@ final class MemoryGuard {
   static final long PAUSE_MS = 10_000;
 
   /** A run the guard may stop. */
-  record Candidate( Object run, String trayJobId, Instant began, long estimateBytes, long limitBytes ) {
+  record Candidate( Object run, String trayJobId, Instant began, long estimateBytes, long limitBytes, long logBytes ) {
+    /** A run whose logging memory isn't known separately (CWDI-647): all of its estimate is rows. */
+    Candidate( Object run, String trayJobId, Instant began, long estimateBytes, long limitBytes ) {
+      this( run, trayJobId, began, estimateBytes, limitBytes, 0 );
+    }
+
     long overBy() {
       return limitBytes > 0 ? estimateBytes - limitBytes : Long.MIN_VALUE;
     }
@@ -333,6 +338,7 @@ final class MemoryGuard {
 
   static void resetPause() {
     lastStop = 0;
+    lastRelease = 0;
     overStreak = 0;
     HELD.clear();
   }
@@ -595,11 +601,48 @@ final class MemoryGuard {
     }
   }
 
+  /** Releases the ended runs Carte holds and says how many (CWDI-647). Replaced in tests. */
+  static volatile java.util.function.ToIntBiFunction<TransformationMap, JobMap> releaser = MemoryGuard::releaseEnded;
+
+  /**
+   * Releases Carte's ended runs at once, their logs moved to files (CWDI-645). Only while that store runs: with
+   * {@code TRAY_RUN_LOG_FILE_HOURS=0} an ended run's log is only in the buffer, and Tray may not have kept it yet.
+   */
+  static int releaseEnded( TransformationMap transformations, JobMap jobs ) {
+    return EndedRuns.running() == null ? 0 : EndedRuns.releaseAllNow( transformations, jobs );
+  }
+  /** The heap figure. Replaced in tests. */
+  static volatile java.util.function.IntSupplier heapFigure = MemoryGuard::heapPercent;
+  /** When the guard last released ended runs (CWDI-647). */
+  private static long lastRelease;
+
+  /**
+   * Whether to release ended runs before stopping a running one (CWDI-647): the heap is at the guard, no run is over a
+   * limit of its own (those are stopped anyway), and the last release was a pause ago, so a collection has shown what
+   * it freed.
+   */
+  static boolean releaseFirst( List<Candidate> runs, int heapPercent, int guardPercent, long nowMs, long lastReleaseMs ) {
+    return guardPercent > 0 && heapPercent >= guardPercent && nowMs - lastReleaseMs >= PAUSE_MS
+      && runs.stream().noneMatch( c -> c.overBy() > 0 );
+  }
+
   static void look( LogChannelInterface log, int guardPercent, TransformationMap transformations, JobMap jobs ) {
     try {
       List<Candidate> runs = candidates( transformations, jobs );
-      int heap = heapPercent();
+      int heap = heapFigure.getAsInt();
       long now = System.currentTimeMillis();
+      if ( releaseFirst( runs, heap, guardPercent, now, lastRelease ) ) {
+        int released = releaser.applyAsInt( transformations, jobs );
+        if ( released > 0 ) {
+          lastRelease = now;
+          System.gc(); // NOSONAR: the next look must see what the release freed
+          if ( log != null ) {
+            log.logMinimal( "WARN memory guard: heap after garbage collection " + heap + "%: released " + released
+              + " ended run(s) (their logs are kept in files) instead of stopping a running one" );
+          }
+          return; // the next look sees what that freed, and stops a run only if it wasn't enough
+        }
+      }
       overStreak = heap > STUCK_PERCENT ? overStreak + 1 : 0;
       boolean protectAllowed = protectAllowed( now, lastStop, unwinding( now )[ 1 ] > 0, overStreak );
       long budget = Runtime.getRuntime().maxMemory() / 100 * guardPercent;
@@ -617,24 +660,41 @@ final class MemoryGuard {
     }
   }
 
-  /** The runs Tray sent that are still going, with their estimates and limits. */
+  /**
+   * The runs Tray sent that are still going, with their estimates and limits. An estimate counts the run's logging
+   * memory too (CWDI-647): its lines in Kettle's log buffer, and a job's tracker entries and result text.
+   */
   static List<Candidate> candidates( TransformationMap transformations, JobMap jobs ) {
-    List<Candidate> out = new ArrayList<>();
+    List<Trans> trans = new ArrayList<>();
     for ( CarteObjectEntry e : transformations.getTransformationObjects() ) {
       Trans t = transformations.getTransformation( e );
       String jobId = t == null ? null : t.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE );
       if ( jobId != null && t.isRunning() && !t.isStopped() && stoppedWhy( t ) == null ) {
-        out.add( new Candidate( t, jobId, instant( t.getCurrentDate() ), MemoryEstimate.of( t ),
-          limitOr( limitBytes( t.getVariable( LIMIT_VARIABLE ) ), defaultLimitBytes ) ) );
+        trans.add( t );
       }
     }
+    List<Job> going = new ArrayList<>();
     for ( CarteObjectEntry e : jobs.getJobObjects() ) {
       Job j = jobs.getJob( e );
       String jobId = j == null ? null : j.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE );
       if ( jobId != null && j.isActive() && !j.isStopped() && stoppedWhy( j ) == null ) {
-        out.add( new Candidate( j, jobId, instant( j.getCurrentDate() ), MemoryEstimate.of( j ),
-          limitOr( limitBytes( j.getVariable( LIMIT_VARIABLE ) ), defaultLimitBytes ) ) );
+        going.add( j );
       }
+    }
+    if ( trans.isEmpty() && going.isEmpty() ) {
+      return List.of();
+    }
+    Map<String, Integer> lines = MemoryEstimate.linesPerChannel( org.pentaho.di.core.logging.KettleLogStore.getAppender() );
+    List<Candidate> out = new ArrayList<>();
+    for ( Trans t : trans ) {
+      long log = MemoryEstimate.logBytes( t.getLogChannelId(), lines );
+      out.add( new Candidate( t, t.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE ), instant( t.getCurrentDate() ),
+        MemoryEstimate.of( t ) + log, limitOr( limitBytes( t.getVariable( LIMIT_VARIABLE ) ), defaultLimitBytes ), log ) );
+    }
+    for ( Job j : going ) {
+      long log = MemoryEstimate.logBytes( j, lines );
+      out.add( new Candidate( j, j.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE ), instant( j.getCurrentDate() ),
+        MemoryEstimate.of( j ) + log, limitOr( limitBytes( j.getVariable( LIMIT_VARIABLE ) ), defaultLimitBytes ), log ) );
     }
     return out;
   }
@@ -667,7 +727,8 @@ final class MemoryGuard {
     if ( log != null ) {
       // Kettle's log has no warning level; this line starts with WARN so it can be found
       log.logMinimal( "WARN memory guard: stopping Tray job " + d.run().trayJobId() + ": estimate about "
-        + size( d.run().estimateBytes() ) + ", limit " + ( d.run().limitBytes() > 0 ? size( d.run().limitBytes() )
+        + size( d.run().estimateBytes() ) + ( d.run().logBytes() > 0 ? " (of which logging about "
+        + size( d.run().logBytes() ) + ")" : "" ) + ", limit " + ( d.run().limitBytes() > 0 ? size( d.run().limitBytes() )
         : "none" ) + ", heap after garbage collection " + ( heapPercent < 0 ? "unknown" : heapPercent + "%" ) );
     }
     if ( run instanceof Trans t ) {
