@@ -601,6 +601,22 @@ final class MemoryGuard {
     }
   }
 
+  /** The last count of lines per channel and when it was made: admissions in a burst share one pass (CWDI-647). */
+  private static volatile Object[] lastLines = { 0L, Map.of() };
+  static final long LINES_FRESH_MS = 250;
+
+  @SuppressWarnings( "unchecked" )
+  private static Map<String, Integer> linesNow() {
+    Object[] last = lastLines;
+    long now = System.nanoTime();
+    if ( now - (long) last[ 0 ] < LINES_FRESH_MS * 1_000_000L && !( (Map<String, Integer>) last[ 1 ] ).isEmpty() ) {
+      return (Map<String, Integer>) last[ 1 ];
+    }
+    Map<String, Integer> lines = MemoryEstimate.linesPerChannel( org.pentaho.di.core.logging.KettleLogStore.getAppender() );
+    lastLines = new Object[] { now, lines };
+    return lines;
+  }
+
   /** Releases the ended runs Carte holds and says how many (CWDI-647). Replaced in tests. */
   static volatile java.util.function.ToIntBiFunction<TransformationMap, JobMap> releaser = MemoryGuard::releaseEnded;
 
@@ -684,7 +700,7 @@ final class MemoryGuard {
     if ( trans.isEmpty() && going.isEmpty() ) {
       return List.of();
     }
-    Map<String, Integer> lines = MemoryEstimate.linesPerChannel( org.pentaho.di.core.logging.KettleLogStore.getAppender() );
+    Map<String, Integer> lines = linesNow();
     List<Candidate> out = new ArrayList<>();
     for ( Trans t : trans ) {
       long log = MemoryEstimate.logBytes( t.getLogChannelId(), lines );
