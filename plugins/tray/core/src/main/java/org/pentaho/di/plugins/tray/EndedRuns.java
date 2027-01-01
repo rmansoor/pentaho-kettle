@@ -169,6 +169,7 @@ final class EndedRuns {
     long hours = number( settings.apply( HOURS_SETTING ), DEFAULT_HOURS, log, HOURS_SETTING );
     if ( hours <= 0 ) {
       log.logBasic( "Ended runs stay in Kettle's log buffer and in Carte until Carte's purge (" + HOURS_SETTING + "=0)" );
+      TrayLoggingDefaults.keepChildLog( log );
       return;
     }
     long grace = number( settings.apply( GRACE_SETTING ), DEFAULT_GRACE_MINUTES, log, GRACE_SETTING );
@@ -181,11 +182,17 @@ final class EndedRuns {
     } catch ( IOException | RuntimeException e ) {
       log.logError( "Ended runs stay in Kettle's log buffer: the folder for their logs can't be made (" + folder + "): "
         + e.getClass().getSimpleName() );
+      TrayLoggingDefaults.keepChildLog( log );
       return;
     }
     running = new EndedRuns( folder, KettleLogStore.getAppender(), log, System::currentTimeMillis,
       Math.max( 0, grace ) * 60_000L, hours * 3_600_000L, Math.max( 1, mb ) << 20 );
     boolean tapped = running.spill.tap( running.buffer );
+    if ( tapped ) {
+      org.pentaho.di.job.Job.setChildLogKeeper( running.spill::keepChildren );
+    } else {
+      TrayLoggingDefaults.keepChildLog( log ); // nowhere to keep a child's lines
+    }
     Runs carte = carte( transformations, jobs );
     loop = Executors.newSingleThreadScheduledExecutor( r -> {
       Thread t = new Thread( r, "tray-ended-runs" );
@@ -206,6 +213,11 @@ final class EndedRuns {
   static synchronized void stop() {
     look = null;
     if ( running != null ) {
+      try {
+        org.pentaho.di.job.Job.setChildLogKeeper( null );
+      } catch ( NoSuchMethodError olderKettle ) {
+        // never set
+      }
       running.spill.untap();
     }
     if ( loop != null ) {

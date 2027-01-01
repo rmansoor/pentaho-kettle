@@ -29,7 +29,10 @@ import org.pentaho.di.www.SlaveServerConfig;
  *       buffer (about 14 MB at most);</li>
  *   <li>{@code KETTLE_MAX_JOB_TRACKER_SIZE=500} and {@code KETTLE_MAX_JOB_ENTRIES_LOGGED=500}: a job's history;</li>
  *   <li>{@code KETTLE_CARTE_OBJECT_TIMEOUT_MINUTES=60}: ended runs leave Carte after an hour, not a day (a Carte
- *       configuration's {@code object_timeout_minutes} still wins).</li>
+ *       configuration's {@code object_timeout_minutes} still wins);</li>
+ *   <li>{@code KETTLE_DISCARD_CHILD_LOG=Y} (CWDI-655): what a job's Transformation and Job entries ran leaves the
+ *       buffer when the entry ends; its lines are kept in the run's log file ({@link ChildLogSpill}). With the log
+ *       files off ({@code TRAY_RUN_LOG_FILE_HOURS=0}) it goes back to {@code N}, unless it is yours.</li>
  * </ul>
  * It runs while Kettle starts ({@code KettleEnvironment.init}, lifecycle listeners), after {@code kettle.properties} is
  * read. The log buffer was already sized by {@code KettleClientEnvironment.init}, so it sizes it again; Carte then sizes
@@ -58,7 +61,24 @@ public class TrayLoggingDefaults implements KettleLifecycleListener {
     d.put( Const.KETTLE_MAX_JOB_TRACKER_SIZE, "500" );
     d.put( Const.KETTLE_MAX_JOB_ENTRIES_LOGGED, "500" );
     d.put( Const.KETTLE_CARTE_OBJECT_TIMEOUT_MINUTES, "60" );
+    d.put( Const.KETTLE_DISCARD_CHILD_LOG, "Y" );
     DEFAULTS = java.util.Collections.unmodifiableMap( d );
+  }
+
+  /** The limits set here, not by the administrator. */
+  private static final java.util.Set<String> SET_HERE = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+  /**
+   * With the log files off, a child's lines would be lost when they leave the buffer: {@code KETTLE_DISCARD_CHILD_LOG}
+   * goes back to {@code N} if it was set here (CWDI-655).
+   */
+  static void keepChildLog( LogChannelInterface log ) {
+    if ( SET_HERE.remove( Const.KETTLE_DISCARD_CHILD_LOG ) ) {
+      System.setProperty( Const.KETTLE_DISCARD_CHILD_LOG, "N" );
+      if ( log != null ) {
+        log.logBasic( Const.KETTLE_DISCARD_CHILD_LOG + "=N: without run log files a child's lines stay in the buffer" );
+      }
+    }
   }
 
   /** Whether the limits were applied in this process already. */
@@ -104,6 +124,7 @@ public class TrayLoggingDefaults implements KettleLifecycleListener {
   /** For tests. */
   static void reset() {
     applied = false;
+    SET_HERE.clear();
   }
 
   @Override
@@ -134,6 +155,9 @@ public class TrayLoggingDefaults implements KettleLifecycleListener {
       String current = trim( system.getProperty( e.getKey() ) );
       if ( current == null ) {
         system.setProperty( e.getKey(), e.getValue() );
+        if ( system == System.getProperties() ) {
+          SET_HERE.add( e.getKey() );
+        }
         report.add( e.getKey() + "=" + e.getValue() + " (set here)" );
       } else {
         report.add( e.getKey() + "=" + current + " (yours)" );

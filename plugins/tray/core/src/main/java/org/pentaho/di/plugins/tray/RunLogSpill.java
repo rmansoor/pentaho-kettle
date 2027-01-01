@@ -70,6 +70,8 @@ final class RunLogSpill {
     private int lines;
     private boolean lost;
     private long touchedAt;
+    /** Lines copied here that are still in the buffer: when the buffer drops them later, they are here already. */
+    private final java.util.Set<Integer> copied = new java.util.HashSet<>();
 
     Spill( Path path ) {
       this.path = path;
@@ -266,6 +268,9 @@ final class RunLogSpill {
             spill.lost = true;
             break;
           }
+          if ( spill.copied.remove( line.getNr() ) ) {
+            continue; // kept with a job entry's children (CWDI-655)
+          }
           if ( line.getNr() <= last ) {
             if ( spill.late.size() >= LATE ) {
               spill.lost = true;
@@ -327,6 +332,62 @@ final class RunLogSpill {
       roots.put( channelId, top );
     }
     return top;
+  }
+
+  // ---- a job entry's children (CWDI-655) ----
+
+  /**
+   * Keeps the lines of a job entry's children before they leave the buffer ({@code KETTLE_DISCARD_CHILD_LOG}): every
+   * line of the entry's run up to the children's last is appended to the run's spill, in order. The run's other lines
+   * stay in the buffer; when the buffer drops them later they are not kept twice.
+   *
+   * @return false when they couldn't all be kept: the job then leaves them in the buffer
+   */
+  boolean keepChildren( org.pentaho.di.job.Job job, java.util.Set<String> channels ) {
+    LoggingBuffer buffer = tapped;
+    String root = job == null ? null : rootOf( job.getLogChannelId() );
+    if ( buffer == null || root == null || !flush( 5_000 ) ) {
+      return false; // the lines dropped until now come first
+    }
+    java.util.Set<String> ofRun = new java.util.HashSet<>( LoggingRegistry.getInstance().getLogChannelChildren( root ) );
+    ofRun.addAll( channels );
+    Spill spill = spills.computeIfAbsent( root, r -> new Spill( folder.resolve( EndedRuns.name( "spill/" + r )
+      + ".spill" ) ) );
+    synchronized ( spill ) {
+      List<BufferLine> lines = new ArrayList<>();
+      int upTo = 0;
+      for ( java.util.Iterator<BufferLine> it = buffer.getBufferIterator(); it.hasNext(); ) {
+        BufferLine line = it.next();
+        if ( line.getEvent().getMessage() instanceof LogMessageInterface m && ofRun.contains( m.getLogChannelId() )
+          && line.getNr() > spill.lastNr ) {
+          lines.add( line );
+          if ( channels.contains( m.getLogChannelId() ) ) {
+            upTo = Math.max( upTo, line.getNr() );
+          }
+        }
+      }
+      if ( upTo == 0 ) {
+        return true; // nothing of the children is in the buffer
+      }
+      List<BufferLine> keep = new ArrayList<>();
+      List<Integer> stay = new ArrayList<>();
+      for ( BufferLine line : lines ) {
+        if ( line.getNr() <= upTo ) {
+          keep.add( line );
+          if ( !( line.getEvent().getMessage() instanceof LogMessageInterface m
+            && channels.contains( m.getLogChannelId() ) ) ) {
+            stay.add( line.getNr() );
+          }
+        }
+      }
+      boolean lostBefore = spill.lost;
+      append( root, keep, buffer );
+      if ( spill.lost && !lostBefore ) {
+        return false;
+      }
+      spill.copied.addAll( stay );
+      return true;
+    }
   }
 
   // ---- for the run's log file ----

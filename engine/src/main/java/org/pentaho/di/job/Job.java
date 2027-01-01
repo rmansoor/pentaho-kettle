@@ -620,8 +620,48 @@ public class Job extends Thread implements VariableSpace, NamedParams, HasLogCha
    * again in a loop, and Tray's live log finds the job a line belongs to through it.
    */
   static void discardChildLog( String entryChannelId ) {
+    discardChildLog( null, entryChannelId );
+  }
+
+  /**
+   * [helix] CWDI-655: keeps a child's lines somewhere else before {@link #discardChildLog} takes them out of the buffer.
+   * A Tray worker writes them into its run's log file.
+   */
+  public interface ChildLogKeeper {
+    /**
+     * @param job      the job whose entry ended
+     * @param channels the entry's channel and every channel below it, whose lines are about to leave the buffer
+     * @return false to keep the lines in the buffer after all (they couldn't be kept)
+     */
+    boolean keep( Job job, java.util.Set<String> channels );
+  }
+
+  /** [helix] CWDI-655: the keeper, or null: the lines are only discarded. */
+  private static volatile ChildLogKeeper childLogKeeper;
+
+  public static void setChildLogKeeper( ChildLogKeeper keeper ) {
+    childLogKeeper = keeper;
+  }
+
+  public static ChildLogKeeper getChildLogKeeper() {
+    return childLogKeeper;
+  }
+
+  static void discardChildLog( Job job, String entryChannelId ) {
     LoggingRegistry registry = LoggingRegistry.getInstance();
     List<String> ids = registry.getLogChannelChildren( entryChannelId );
+    ChildLogKeeper keeper = childLogKeeper;
+    if ( keeper != null ) {
+      boolean kept;
+      try {
+        kept = keeper.keep( job, new java.util.HashSet<>( ids ) );
+      } catch ( RuntimeException | LinkageError e ) {
+        kept = false;
+      }
+      if ( !kept ) {
+        return; // the lines stay where they are: losing them is worse than holding them
+      }
+    }
     KettleLogStore.getAppender().removeChannelsFromBuffer( ids );
     for ( String id : ids ) {
       if ( !id.equals( entryChannelId ) ) {
@@ -798,7 +838,7 @@ public class Job extends Thread implements VariableSpace, NamedParams, HasLogCha
       // [helix] CWDI-646: what the entry ran leaves the log buffer, now that its lines are in the result
       if ( ( cloneJei instanceof JobEntryTrans || cloneJei instanceof JobEntryJob ) && "Y".equalsIgnoreCase(
           System.getProperty( Const.KETTLE_DISCARD_CHILD_LOG, "N" ) ) ) {
-        discardChildLog( cloneJei.getLogChannel().getLogChannelId() );
+        discardChildLog( this, cloneJei.getLogChannel().getLogChannelId() );
       }
 
       // [helix] CWDI-644: a cap on the result rows passed on
