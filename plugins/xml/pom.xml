@@ -35,8 +35,8 @@
     <jface.version>3.3.0-I20070606-0010</jface.version>
     <pdi.version>3.0.0-SNAPSHOT</pdi.version>
     <mockito.version>1.9.5</mockito.version>
-    <saxon.version>8.7</saxon.version>
-    <platform.version>2.0.0-SNAPSHOT</platform.version>
+    <saxon.version>12.10</saxon.version>
+    <platform.version>${platform-spring7.version}</platform.version>
   </properties>
 
   <dependencyManagement>
@@ -65,12 +65,6 @@
           </exclusion>
         </exclusions>
       </dependency>
-      <dependency>
-        <groupId>pentaho</groupId>
-        <artifactId>pentaho-platform-core</artifactId>
-        <version>${platform-spring7.version}</version>
-        <scope>provided</scope>
-      </dependency>
       <!-- SWT is required to compile for it to work with architecture -->
       <dependency>
         <groupId>org.eclipse.swt</groupId>
@@ -87,7 +81,7 @@
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-metaverse-api</artifactId>
-        <version>${pdi.version}</version>
+        <version>${metaverse-api.version}</version>
         <scope>provided</scope>
       </dependency>
       <dependency>
@@ -98,7 +92,7 @@
       </dependency>
       <dependency>
         <groupId>net.sf.saxon</groupId>
-        <artifactId>saxon</artifactId>
+        <artifactId>Saxon-HE</artifactId>
         <version>${saxon.version}</version>
         <scope>provided</scope>
       </dependency>
@@ -133,12 +127,6 @@
         <groupId>javax.servlet</groupId>
         <artifactId>javax.servlet-api</artifactId>
         <version>4.0.0-b07</version>
-        <scope>test</scope>
-      </dependency>
-      <dependency>
-        <groupId>net.sf.saxon</groupId>
-        <artifactId>saxon-dom</artifactId>
-        <version>${saxon.version}</version>
         <scope>test</scope>
       </dependency>
     </dependencies>
