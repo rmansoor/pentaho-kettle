@@ -288,11 +288,28 @@ public class ThirdPartyNoticesTest {
   @Test
   public void unrecognisedNameNextToKnownOnesIsNoted() throws IOException {
     byte[] jar = mavenJar( "g", "bundled", "1", "<licenses><license><name>MIT license</name></license>"
-      + "<license><name>jQuery license</name></license></licenses>", Map.of() );
+      + "<license><name>Acme Community Licence 3</name></license></licenses>", Map.of() );
     ThirdPartyNotices.JarInfo info = new ThirdPartyNotices( null, Map.of() ).scanJar( "lib/bundled-1.jar", jar );
     assertTrue( ThirdPartyNotices.refused( List.of( info ) ).isEmpty() );
-    assertEquals( List.of( "jQuery license" ), info.unrecognised );
+    assertEquals( List.of( "Acme Community Licence 3" ), info.unrecognised );
     String notices = ThirdPartyNotices.notices( List.of( info ) );
-    assertTrue( notices, notices.contains( "does not recognise: jQuery license" ) );
+    assertTrue( notices, notices.contains( "does not recognise: Acme Community Licence 3" ) );
+  }
+  @Test
+  public void noticesRecordTheElectionAndKeepTheAlternatives() throws IOException {
+    byte[] hapi = mavenJar( "ca.uhn.hapi", "hapi-base", "1.1", "<licenses><license><name>Mozilla Public License 1.1"
+      + "</name></license><license><name>GNU General Public License</name></license></licenses>", Map.of() );
+    byte[] plain = mavenJar( "org.example", "plain", "1", licence( "Apache License, Version 2.0" ), Map.of() );
+    ThirdPartyNotices tool = new ThirdPartyNotices( null, Map.of() );
+    String notices = ThirdPartyNotices.notices(
+      List.of( tool.scanJar( "lib/hapi-base-1.1.jar", hapi ), tool.scanJar( "lib/plain-1.jar", plain ) ) );
+    int hapiAt = notices.indexOf( "ca.uhn.hapi:hapi-base:1.1" );
+    int plainAt = notices.indexOf( "org.example:plain:1" );
+    String hapiBlock = notices.substring( hapiAt, plainAt > hapiAt ? plainAt : notices.length() );
+    String plainBlock = notices.substring( plainAt, plainAt > hapiAt ? notices.length() : hapiAt );
+    assertTrue( hapiBlock, hapiBlock.contains( "Used under: MPL-1.1" ) );
+    assertTrue( hapiBlock, hapiBlock.indexOf( "Used under" ) < hapiBlock.indexOf( "Licence: " ) );
+    assertTrue( hapiBlock, hapiBlock.contains( "Licence: MPL-1.1 OR GPL" ) ); // the alternatives stay listed
+    assertFalse( plainBlock, plainBlock.contains( "Used under" ) );
   }
 }
