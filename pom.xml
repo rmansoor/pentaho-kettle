@@ -113,12 +113,11 @@
     <pentaho-reporting.version>${local-jdk21.version}</pentaho-reporting.version>
     <!-- CVE-2025-46392: lineage opens its TinkerGraph without commons-configuration, which is no longer shipped;
          pentaho-metaverse api and plugin rebuilt locally on commons-lang3 -->
-    <!-- metaverse-api: published by helix-10.1-deps (patched: no platform-core) -->
-    <metaverse-api.version>10.1.0.0-helix1</metaverse-api.version>
-    <!-- metaverse-core: published by helix-10.1-deps (only the kafka integration tests use it) -->
-    <metaverse-core.version>${local-jdk21.version}</metaverse-core.version>
-    <!-- metaverse-plugin zip: not published yet (CWDI-601), old ask until the provenance lane publishes it -->
-    <metaverse-plugin.version>2.0.0-SNAPSHOT</metaverse-plugin.version>
+    <!-- metaverse api, core and plugin zip: 10.1.0.0-helix2 from helix-10.1-deps (registry PR #23). helix2 has no
+         platform-core, commons-lang 2 or commons-configuration; commons-lang3 is provided (our distribution carries it) -->
+    <metaverse-api.version>10.1.0.0-helix2</metaverse-api.version>
+    <metaverse-core.version>10.1.0.0-helix2</metaverse-core.version>
+    <metaverse-plugin.version>10.1.0.0-helix2</metaverse-plugin.version>
     <!-- CVE remediation, planned work -->
     <commons-vfs2.version>2.10.0</commons-vfs2.version>
 

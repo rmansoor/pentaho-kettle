@@ -3,6 +3,7 @@
 package com.crosswalkdata.dataflow.notices;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -76,6 +77,14 @@ public final class Licences {
     // named licences decided by the reviewer (2026-12-30)
     if ( t.contains( "sun public license" ) || t.matches( ".*\\bspl\\b.*" ) ) {
       return "SPL-1.0";
+    }
+    // jQuery's licence is MIT (https://jquery.org/license), named by some poms that list Jersey's bundled content
+    if ( t.matches( ".*\\bjquery\\b.*" ) ) {
+      return "MIT";
+    }
+    // "The SAX License" is public domain (http://www.saxproject.org/copying.html), named by xml-apis
+    if ( t.contains( "sax license" ) || t.contains( "saxproject.org" ) ) {
+      return "Public-Domain";
     }
     if ( t.matches( ".*\\bw3c\\b.*" ) ) {
       return "W3C";
@@ -175,6 +184,35 @@ public final class Licences {
       return "CDDL";
     }
     return UNKNOWN;
+  }
+
+  /**
+   * The order in which one licence is elected when a jar offers several that are allowed (reviewer 2026-12-31: MPL 1.1
+   * for HAPI, MPL 2.0 for openrtf, EPL 2.0 for the Jakarta, Glassfish and Jersey jars). HAPI and openrtf have only one
+   * allowed alternative (the GPL and LGPL 3.0 ones are not on the list); the others list EPL 2.0 first.
+   */
+  static final List<String> ELECTION_ORDER = List.of( "EPL-2.0", "Apache-2.0", "MPL-2.0", "MPL-1.1", "EPL-1.0", "LGPL-2.1",
+    "EDL-1.0", "BSD", "MIT", "CDDL", "GPL-2.0-with-classpath-exception", "Public-Domain" );
+
+  /**
+   * The licence a jar is used under when its list offers more than one, or {@code null} when it offers one (or none of
+   * them is allowed). Licences in {@link #DENIED} are never elected.
+   */
+  public static String elect( Collection<String> ids ) {
+    if ( ids.size() < 2 ) {
+      return null;
+    }
+    for ( String preferred : ELECTION_ORDER ) {
+      if ( ids.contains( preferred ) ) {
+        return preferred;
+      }
+    }
+    for ( String id : ids ) {
+      if ( ALLOWED.contains( id ) ) {
+        return id;
+      }
+    }
+    return null;
   }
 
   /**

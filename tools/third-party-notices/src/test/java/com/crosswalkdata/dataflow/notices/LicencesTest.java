@@ -4,6 +4,7 @@ package com.crosswalkdata.dataflow.notices;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.List;
@@ -103,5 +104,29 @@ public class LicencesTest {
     for ( String id : List.of( "NCSA", "Plexus", "IPL-1.0", "CPL-1.0", "Jaxen", "Indiana-Extreme-Lab", "HPND", "W3C", "Apache-1.1" ) ) {
       assertTrue( id, Licences.allowed( List.of( id ) ) );
     }
+  }
+  @Test
+  public void jqueryAndSaxNames() {
+    // jQuery: https://jquery.org/license (MIT); The SAX License: http://www.saxproject.org/copying.html (public domain)
+    assertEquals( "MIT", Licences.normalize( "jQuery license (jquery.org/license)" ) );
+    assertEquals( "Public-Domain", Licences.normalize( "The SAX License (http://www.saxproject.org/copying.html)" ) );
+  }
+
+  @Test
+  public void electionFollowsTheReviewersRules() {
+    // HAPI: MPL 1.1 or GPL; only the MPL is allowed
+    assertEquals( "MPL-1.1", Licences.elect( List.of( "GPL", "MPL-1.1" ) ) );
+    // openrtf: LGPL 3.0 or MPL 2.0; only the MPL is allowed
+    assertEquals( "MPL-2.0", Licences.elect( List.of( "LGPL-3.0", "MPL-2.0" ) ) );
+    // Jakarta, Glassfish: EPL 2.0 or GPL with classpath exception
+    assertEquals( "EPL-2.0", Licences.elect( List.of( "EPL-2.0", "GPL-2.0-with-classpath-exception", "EDL-1.0" ) ) );
+    // Jersey: the list also names the licences of bundled parts
+    assertEquals( "EPL-2.0", Licences.elect(
+      List.of( "EPL-2.0", "GPL-2.0-with-classpath-exception", "EDL-1.0", "BSD", "Apache-2.0", "Public-Domain", "MIT",
+        "W3C" ) ) );
+    assertEquals( "Apache-2.0", Licences.elect( List.of( "EPL-1.0", "Apache-2.0" ) ) );
+    // nothing to elect with one licence, or when none is allowed
+    assertNull( Licences.elect( List.of( "EPL-2.0" ) ) );
+    assertNull( Licences.elect( List.of( "GPL", "LGPL-3.0" ) ) );
   }
 }
