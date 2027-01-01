@@ -17,9 +17,7 @@ __List of the current core plugins:__
 * hl7
 * json
 * mail
-* palo
 * s3csvinput
-* sap
 * shapefilereader
 * version-checker
 * xml
