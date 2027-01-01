@@ -79,7 +79,7 @@
     <dependency>
       <groupId>pentaho</groupId>
       <artifactId>pentaho-metaverse-api</artifactId>
-      <version>${project.version}</version>
+      <version>${metaverse-api.version}</version>
       <scope>provided</scope>
     </dependency>
 

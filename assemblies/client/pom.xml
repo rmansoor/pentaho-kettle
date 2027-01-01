@@ -15,7 +15,7 @@
   </parent>
 
   <properties>
-    <pentaho-launcher.version>2.0.0-SNAPSHOT</pentaho-launcher.version>
+    <pentaho-launcher.version>${local-jdk21.version}</pentaho-launcher.version>
     <oss-licenses.version>2.0.0-SNAPSHOT</oss-licenses.version>
     <pentaho-karaf.version>2.0.0-SNAPSHOT</pentaho-karaf.version>
 

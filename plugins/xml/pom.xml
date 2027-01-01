@@ -36,7 +36,7 @@
     <pdi.version>3.0.0-SNAPSHOT</pdi.version>
     <mockito.version>1.9.5</mockito.version>
     <saxon.version>8.7</saxon.version>
-    <platform.version>2.0.0-SNAPSHOT</platform.version>
+    <platform.version>${platform-spring7.version}</platform.version>
   </properties>
 
   <dependencyManagement>
@@ -65,12 +65,6 @@
           </exclusion>
         </exclusions>
       </dependency>
-      <dependency>
-        <groupId>pentaho</groupId>
-        <artifactId>pentaho-platform-core</artifactId>
-        <version>${platform-spring7.version}</version>
-        <scope>provided</scope>
-      </dependency>
       <!-- SWT is required to compile for it to work with architecture -->
       <dependency>
         <groupId>org.eclipse.swt</groupId>
@@ -87,7 +81,7 @@
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-metaverse-api</artifactId>
-        <version>${pdi.version}</version>
+        <version>${metaverse-api.version}</version>
         <scope>provided</scope>
       </dependency>
       <dependency>

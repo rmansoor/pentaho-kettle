@@ -19,12 +19,9 @@
         <pdi-engine-spark.version>${project.version}</pdi-engine-spark.version>
         <rxjava.version>2.2.3</rxjava.version>
 
-        <pentaho-json.version>2.0.0-SNAPSHOT</pentaho-json.version>
         <pdi-spark-driver.version>${project.version}</pdi-spark-driver.version>
-        <commons-database.version>2.0.0-SNAPSHOT</commons-database.version>
-        <pentaho-metaverse.version>2.0.0-SNAPSHOT</pentaho-metaverse.version>
-        <platform.version>2.0.0-SNAPSHOT</platform.version>
-        <pentaho-reporting.version>2.0.0-SNAPSHOT</pentaho-reporting.version>
+        <pentaho-metaverse.version>${metaverse-api.version}</pentaho-metaverse.version>
+        <platform.version>${platform-spring7.version}</platform.version>
         <pdi-osgi-bridge.version>2.0.0-SNAPSHOT</pdi-osgi-bridge.version>
         <pentaho-hadoop-shims.version>2.0.0-SNAPSHOT</pentaho-hadoop-shims.version>
 
@@ -34,8 +31,6 @@
     <hsqldb.version>2.7.4</hsqldb.version>
         <jaybird.version>2.1.6</jaybird.version>
         <jt400.version>6.1</jt400.version>
-        <LucidDbClient-minimal.version>0.9.4</LucidDbClient-minimal.version>
-        <sapdbc.version>7.4.4</sapdbc.version>
         <sqlite-jdbc.version>3.53.4.0</sqlite-jdbc.version>
         <javax.servlet-api.version>4.0.1</javax.servlet-api.version>
         <webservices-api.version>2.3.1</webservices-api.version>
@@ -184,17 +179,6 @@
                 </exclusion>
             </exclusions>
         </dependency>
-        <dependency>
-            <groupId>pentaho</groupId>
-            <artifactId>pentaho-platform-core</artifactId>
-            <version>${platform-spring7.version}</version>
-            <exclusions>
-                <exclusion>
-                    <groupId>*</groupId>
-                    <artifactId>*</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
 
         <!-- Kettle plugin APIs -->
         <dependency>
@@ -299,28 +283,6 @@
             <groupId>net.sf.jt400</groupId>
             <artifactId>jt400</artifactId>
             <version>${jt400.version}</version>
-            <exclusions>
-                <exclusion>
-                    <groupId>*</groupId>
-                    <artifactId>*</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
-        <dependency>
-            <groupId>luciddb</groupId>
-            <artifactId>LucidDbClient-minimal</artifactId>
-            <version>${LucidDbClient-minimal.version}</version>
-            <exclusions>
-                <exclusion>
-                    <groupId>*</groupId>
-                    <artifactId>*</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
-        <dependency>
-            <groupId>com.sap</groupId>
-            <artifactId>sapdbc</artifactId>
-            <version>${sapdbc.version}</version>
             <exclusions>
                 <exclusion>
                     <groupId>*</groupId>
@@ -648,8 +610,8 @@
 
               <!--OSGi Dependency-->
               <!--Because of:-->
-              <!--pentaho-platform-core (PentahoSystem) and pdi-osgi-bridge-core (KarafLifecycleListener and OSGIPluginRegistryExtension)-->
-              <!--Still needed even for a no-osgi build because of PentahoSystem dependency -->
+              <!--pdi-osgi-bridge-core (KarafLifecycleListener and OSGIPluginRegistryExtension)-->
+              <!--pentaho-platform-core (PentahoSystem) is not in the public build (CWDI-602); the osgi profile needs it from the private build -->
               <dependency>
                 <groupId>org.osgi</groupId>
                 <artifactId>org.osgi.core</artifactId>
