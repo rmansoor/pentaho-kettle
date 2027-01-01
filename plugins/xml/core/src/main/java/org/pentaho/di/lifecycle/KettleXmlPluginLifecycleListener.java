@@ -28,7 +28,7 @@ import org.pentaho.di.trans.steps.getxmldata.GetXMLDataExternalResourceConsumer;
 import org.pentaho.di.trans.steps.getxmldata.GetXMLDataStepAnalyzer;
 import org.pentaho.di.trans.steps.xmloutput.XMLOutputExternalResourceConsumer;
 import org.pentaho.di.trans.steps.xmloutput.XMLOutputStepAnalyzer;
-import org.pentaho.platform.engine.core.system.PentahoSystem;
+import com.crosswalkdata.dataflow.platform.PlatformObjects;
 
 /**
  * Created by rfellows on 12/31/15.
@@ -46,10 +46,10 @@ public class KettleXmlPluginLifecycleListener implements LifecycleListener {
     XMLOutputExternalResourceConsumer xmlOutputExternalResourceConsumer = new XMLOutputExternalResourceConsumer();
     xmlOutputStepAnalyzer.setExternalResourceConsumer( xmlOutputExternalResourceConsumer );
 
-    PentahoSystem.registerObject( getXMLDataStepAnalyzer );
-    PentahoSystem.registerObject( getXMLDataExternalResourceConsumer );
-    PentahoSystem.registerObject( xmlOutputStepAnalyzer );
-    PentahoSystem.registerObject( xmlOutputExternalResourceConsumer );
+    PlatformObjects.register( getXMLDataStepAnalyzer );
+    PlatformObjects.register( getXMLDataExternalResourceConsumer );
+    PlatformObjects.register( xmlOutputStepAnalyzer );
+    PlatformObjects.register( xmlOutputExternalResourceConsumer );
   }
 
   @Override public void onExit( LifeEventHandler handler ) throws LifecycleException {
