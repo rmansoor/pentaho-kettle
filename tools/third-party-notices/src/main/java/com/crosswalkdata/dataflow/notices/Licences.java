@@ -187,16 +187,14 @@ public final class Licences {
   }
 
   /**
-   * The order in which one licence is elected when a jar offers several that are allowed (reviewer 2026-12-31: MPL 1.1
-   * for HAPI, MPL 2.0 for openrtf, EPL 2.0 for the Jakarta, Glassfish and Jersey jars). HAPI and openrtf have only one
-   * allowed alternative (the GPL and LGPL 3.0 ones are not on the list); the others list EPL 2.0 first.
+   * The licences elected first, most permissive first (reviewer 2027-01-01 08:36): Apache 2.0, MIT, BSD (3 or 2 clause),
+   * then EPL 2.0, MPL 2.0, CDDL 1.1. An allowed licence that is not in this list is elected by the order the pom lists it.
    */
-  static final List<String> ELECTION_ORDER = List.of( "EPL-2.0", "Apache-2.0", "MPL-2.0", "MPL-1.1", "EPL-1.0", "LGPL-2.1",
-    "EDL-1.0", "BSD", "MIT", "CDDL", "GPL-2.0-with-classpath-exception", "Public-Domain" );
+  static final List<String> ELECTION_ORDER = List.of( "Apache-2.0", "MIT", "BSD", "EPL-2.0", "MPL-2.0", "CDDL" );
 
   /**
    * The licence a jar is used under when its list offers more than one, or {@code null} when it offers one (or none of
-   * them is allowed). Licences in {@link #DENIED} are never elected.
+   * them is allowed). {@code ids} is in the order the pom lists them. Licences in {@link #DENIED} are never elected.
    */
   public static String elect( Collection<String> ids ) {
     if ( ids.size() < 2 ) {

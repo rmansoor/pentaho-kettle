@@ -59,6 +59,10 @@ public final class ThirdPartyNotices {
     final Set<String> licenceIds = new LinkedHashSet<>();
     /** Licence names in a list that the tool could not map to an identifier, next to names it could. */
     final List<String> unrecognised = new ArrayList<>();
+    /** The licence this jar is used under when its list offers several, or null. */
+    String elected;
+    /** True when a reviewed {@code elect:} override chose it, false when the election rule did. */
+    boolean electedByOverride;
     String source = "none";
     byte[] repositoryPom;
     final Map<String, byte[]> licenceFiles = new LinkedHashMap<>();
@@ -285,7 +289,34 @@ public final class ThirdPartyNotices {
       }
     }
     decide( info, info.repositoryPom != null ? info.repositoryPom : pom, bundleLicence );
+    elect( info );
     return info;
+  }
+
+  /**
+   * Sets {@link JarInfo#elected}: an {@code elect:<groupId prefix>=<licence id>} override if one matches the jar's group
+   * (the prefix names the group or a parent group), otherwise the rule in {@link Licences#elect}.
+   */
+  private void elect( JarInfo info ) {
+    if ( info.licenceIds.size() < 2 ) {
+      return;
+    }
+    for ( Map.Entry<String, String> o : overrides.entrySet() ) {
+      if ( !o.getKey().startsWith( "elect:" ) || info.groupId == null ) {
+        continue;
+      }
+      String prefix = o.getKey().substring( 6 );
+      if ( info.groupId.equals( prefix ) || info.groupId.startsWith( prefix + "." ) ) {
+        if ( !info.licenceIds.contains( o.getValue() ) ) {
+          throw new IllegalStateException( "Override " + o.getKey() + "=" + o.getValue() + " elects a licence that "
+            + info.coordinates() + " does not list: " + info.licenceIds );
+        }
+        info.elected = o.getValue();
+        info.electedByOverride = true;
+        return;
+      }
+    }
+    info.elected = Licences.elect( info.licenceIds );
   }
 
   /** For a jar that has coordinates but no pom of its own (a classifier jar, say): the pom of those coordinates. */
@@ -412,11 +443,11 @@ public final class ThirdPartyNotices {
     for ( Map.Entry<String, List<JarInfo>> e : byArtifact.entrySet() ) {
       JarInfo first = e.getValue().get( 0 );
       sb.append( e.getKey() ).append( '\n' );
-      String elected = Licences.elect( first.licenceIds );
-      if ( elected != null ) {
-        sb.append( "  Used under: " ).append( elected )
-          .append( "  (elected from the licences listed below; a licence listed for a bundled part keeps applying to"
-            + " that part)\n" );
+      if ( first.elected != null ) {
+        sb.append( "  Used under: " ).append( first.elected )
+          .append( first.electedByOverride ? "  (elected by a reviewed override" : "  (elected from the licences listed"
+            + " below, most permissive first" )
+          .append( "; a licence listed for a bundled part keeps applying to that part)\n" );
       }
       sb.append( "  Licence: " ).append( String.join( " OR ", first.licenceIds ) )
         .append( "  (" ).append( first.source ).append( ": " ).append( String.join( "; ", first.licenceNames ) )
