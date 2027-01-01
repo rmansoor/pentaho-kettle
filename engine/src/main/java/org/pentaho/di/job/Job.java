@@ -615,6 +615,24 @@ public class Job extends Thread implements VariableSpace, NamedParams, HasLogCha
   }
 
   /**
+   * [helix] CWDI-646: takes the lines of a Transformation or Job entry and of everything below it out of the log buffer,
+   * and the registry entries below it out of the registry. The entry's own registry entry stays: the same entry runs
+   * again in a loop, and Tray's live log finds the job a line belongs to through it.
+   */
+  static void discardChildLog( String entryChannelId ) {
+    LoggingRegistry registry = LoggingRegistry.getInstance();
+    List<String> ids = registry.getLogChannelChildren( entryChannelId );
+    KettleLogStore.getAppender().removeChannelsFromBuffer( ids );
+    for ( String id : ids ) {
+      if ( !id.equals( entryChannelId ) ) {
+        org.pentaho.di.core.logging.MetricsRegistry.getInstance().getSnapshotLists().remove( id );
+        org.pentaho.di.core.logging.MetricsRegistry.getInstance().getSnapshotMaps().remove( id );
+        registry.removeIncludingChildren( id );
+      }
+    }
+  }
+
+  /**
    * Sets the finished flag.<b> Then launch all the job listeners and call the jobFinished method for each.<br>
    *
    * @see JobListener#jobFinished(Job)
@@ -776,6 +794,12 @@ public class Job extends Thread implements VariableSpace, NamedParams, HasLogCha
         newResult.appendLogText( logTextBuffer.toString() );
       }
       logTextBuffer = null; // [helix] CWDI-644: not kept on the stack while the next entries run
+
+      // [helix] CWDI-646: what the entry ran leaves the log buffer, now that its lines are in the result
+      if ( ( cloneJei instanceof JobEntryTrans || cloneJei instanceof JobEntryJob ) && "Y".equalsIgnoreCase(
+          System.getProperty( Const.KETTLE_DISCARD_CHILD_LOG, "N" ) ) ) {
+        discardChildLog( cloneJei.getLogChannel().getLogChannelId() );
+      }
 
       // [helix] CWDI-644: a cap on the result rows passed on
       checkResultRows( newResult, cloneJei );

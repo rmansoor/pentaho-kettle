@@ -897,6 +897,15 @@ public class Const {
   public static final String KETTLE_HOP_LOOP_WARNING_DEPTH = "KETTLE_HOP_LOOP_WARNING_DEPTH";
 
   /**
+   * [helix] CWDI-646: Y discards the log lines and registry entries of the transformation or job that a Transformation
+   * or Job entry ran, once the job has copied them into the entry's result. A job that runs a child many times then
+   * keeps a flat log buffer, as the Executor steps already do. The lines stay in the entry's result text and reach
+   * listeners as they are written (Tray's live log), but they are no longer in the buffer for the job's log, its log
+   * table or Carte's status page. Default N.
+   */
+  public static final String KETTLE_DISCARD_CHILD_LOG = "KETTLE_DISCARD_CHILD_LOG";
+
+  /**
    * System wide flag to determine whether standard error will be redirected to Kettle logging facilities. Will redirect
    * if the value is equal ignoring case to the string "Y"
    */

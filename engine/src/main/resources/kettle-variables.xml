@@ -218,6 +218,12 @@
   </kettle-variable>
 
   <kettle-variable>
+    <description>Y: once a Transformation or Job entry has ended and its lines are in its result, the lines and registry entries of what it ran leave the log buffer, so a job running a child many times keeps a flat buffer. The job's own log, log table and Carte's status page then no longer show the child's lines. Default N</description>
+    <variable>KETTLE_DISCARD_CHILD_LOG</variable>
+    <default-value>N</default-value>
+  </kettle-variable>
+
+  <kettle-variable>
     <description>The maximum number of job trackers kept in memory</description>
     <variable>KETTLE_MAX_JOB_TRACKER_SIZE</variable>
     <default-value>5000</default-value>
