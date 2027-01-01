@@ -21,15 +21,22 @@ import java.util.Date;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 import org.mockito.ArgumentCaptor;
 import org.pentaho.di.core.logging.KettleLogStore;
 import org.pentaho.di.core.logging.KettleLoggingEvent;
 import org.pentaho.di.core.logging.LogLevel;
 import org.pentaho.di.core.logging.LogMessage;
+import org.pentaho.di.core.logging.LogChannel;
 import org.pentaho.di.core.logging.LoggingBuffer;
+import org.pentaho.di.core.logging.LoggingObjectType;
+import org.pentaho.di.core.logging.LoggingRegistry;
+import org.pentaho.di.core.logging.SimpleLoggingObject;
 
 /** trayLog (CWDI-230): who gets a run's log, and over what. */
 public class TrayLogServletTest {
@@ -47,6 +54,8 @@ public class TrayLogServletTest {
   private String answer;
   private int status;
   private int nonce;
+  private TrayLogServlet.Runs runs = ( kind, id ) -> "job".equals( kind ) && "carte-1".equals( id )
+    ? new TrayLogServlet.Run( "channel-1", new Date( NOW * 1000 ), true ) : null;
 
   @BeforeClass
   public static void logs() {
@@ -60,9 +69,7 @@ public class TrayLogServletTest {
   }
 
   private JsonNode call( String body, String signature ) throws Exception {
-    TrayLogServlet servlet = new TrayLogServlet(
-      ( kind, id ) -> "job".equals( kind ) && "carte-1".equals( id )
-        ? new TrayLogServlet.Run( "channel-1", new Date( NOW * 1000 ), true ) : null,
+    TrayLogServlet servlet = new TrayLogServlet( runs,
       new RunLogReader( buffer, RunLogReader.MAX_BYTES ), () -> allowHttp, signatures, () -> SECRET, () -> NOW );
     HttpServletRequest request = mock( HttpServletRequest.class );
     HttpServletResponse response = mock( HttpServletResponse.class );
@@ -157,5 +164,55 @@ public class TrayLogServletTest {
       signedCall( bad );
       assertNoLog( 400 );
     }
+  }
+
+  @Rule
+  public TemporaryFolder tmp = new TemporaryFolder();
+
+  @After
+  public void noEndedRuns() {
+    EndedRuns.use( null );
+  }
+
+  /**
+   * CWDI-645: once a run has ended and left Carte, its log is still there, whole, from its file. Before, Carte no longer
+   * holding the run meant 404, and Tray kept no log ("run_gone").
+   */
+  @Test
+  public void anEndedRunsLogIsReadFromItsFileOnceCarteHasLetItGo() throws Exception {
+    LoggingRegistry.getInstance().reset();
+    String root = LoggingRegistry.getInstance().registerLoggingSource(
+      new SimpleLoggingObject( "ended", LoggingObjectType.JOB, null ) );
+    LogChannel channel = new LogChannel( LoggingRegistry.getInstance().getLoggingObject( root ) );
+    for ( int i = 0; i < 3; i++ ) {
+      channel.logBasic( "kept line " + i );
+    }
+    EndedRuns store = new EndedRuns( tmp.getRoot().toPath(), KettleLogStore.getAppender(),
+      new LogChannel( "test" ), () -> 100_000L, 0, 3_600_000L, 1L << 30 );
+    EndedRuns.use( store );
+    java.util.List<EndedRuns.Ended> ended = new java.util.ArrayList<>( java.util.List.of( new EndedRuns.Ended( "job",
+      "carte-1", root, null, null, java.time.Instant.ofEpochMilli( 0 ), () -> { }, () -> { } ) ) );
+    assertEquals( 1, store.sweep( new EndedRuns.Runs() {
+      @Override public java.util.List<EndedRuns.Ended> ended() {
+        return ended;
+      }
+
+      @Override public java.util.Set<String> going() {
+        return java.util.Set.of();
+      }
+    }, false ) );
+    runs = ( kind, id ) -> null; // Carte has let it go
+
+    JsonNode a = signedCall( GOOD );
+    assertEquals( answer, 200, status );
+    String text = a.get( "text" ).asText();
+    assertTrue( text, text.contains( "kept line 0" ) && text.endsWith( "kept line 2\n" ) );
+    assertFalse( a.get( "running" ).asBoolean() );
+    assertEquals( 0, KettleLogStore.getAppender().getLogBufferFromTo( root, false, 0,
+      KettleLogStore.getAppender().getLastBufferLineNr() ).size() );
+
+    EndedRuns.use( null );
+    signedCall( GOOD );
+    assertEquals( 404, status );
   }
 }

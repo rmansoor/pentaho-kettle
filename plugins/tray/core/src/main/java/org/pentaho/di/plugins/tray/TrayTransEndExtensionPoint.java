@@ -22,6 +22,7 @@ public class TrayTransEndExtensionPoint implements ExtensionPointInterface {
   public void callExtensionPoint( LogChannelInterface log, Object object ) {
     if ( object instanceof Trans trans && trans.getParentJob() == null && trans.getParentTrans() == null ) {
       RunEnds.ended( trans, Instant.now() );
+      EndedRuns.ended( trans, trans.getLogChannelId() ); // CWDI-645
       TrayRegistrationService running = TrayCarte.running();
       if ( running != null ) {
         // Kettle sets its final state a moment after this call: the heartbeat waits for it.
