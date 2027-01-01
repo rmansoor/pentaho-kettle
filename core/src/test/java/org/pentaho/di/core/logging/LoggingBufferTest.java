@@ -235,4 +235,22 @@ public class LoggingBufferTest {
     }
     Assert.assertEquals( 3, buffer.size() );
   }
+
+  /** CWDI-651: a listener learns the number the buffer gave the line, so it can tell the lines of a run apart. */
+  @Test
+  public void listenersSeeTheLinesNumberInTheBuffer() {
+    LoggingBuffer buf = new LoggingBuffer( 10 );
+    java.util.List<Integer> heard = new java.util.ArrayList<>();
+    buf.addLoggingEventListener( e -> heard.add( e.getBufferLineNr() ) );
+    KettleLoggingEvent first = new KettleLoggingEvent( new LogMessage( "one", "ch", LogLevel.BASIC ), 0L, LogLevel.BASIC );
+    KettleLoggingEvent second = new KettleLoggingEvent( new LogMessage( "two", "ch", LogLevel.BASIC ), 0L, LogLevel.BASIC );
+    KettleLoggingEvent notKept = new KettleLoggingEvent( "not a log message", 0L, LogLevel.BASIC );
+    buf.addLogggingEvent( first );
+    buf.addLogggingEvent( second );
+    buf.addLogggingEvent( notKept );
+    Iterator<BufferLine> lines = buf.getBufferIterator();
+    Assert.assertEquals( lines.next().getNr(), heard.get( 0 ).intValue() );
+    Assert.assertEquals( lines.next().getNr(), heard.get( 1 ).intValue() );
+    Assert.assertEquals( "a line the buffer didn't keep has no number", 0, heard.get( 2 ).intValue() );
+  }
 }

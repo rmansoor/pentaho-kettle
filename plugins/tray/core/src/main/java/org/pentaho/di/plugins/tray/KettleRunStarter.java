@@ -206,7 +206,8 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
       }
       // Live events to Tray (CWDI-209): attached once the steps exist, before they start.
       RunEventPusher pusher = pusherFactory.create( r.trayJobId, carteId );
-      RunEventAttacher.Detach events = pusher == null ? null : RunEventAttacher.attach( trans, pusher );
+      RunEventAttacher.Detach events = pusher == null ? null
+        : RunEventAttacher.attach( trans, pusher, r.keepLog ? EndedRuns.key( "trans", carteId ) : null );
       try {
         trans.startThreads();
         if ( work.server != null ) {
@@ -385,7 +386,8 @@ public class KettleRunStarter implements TrayRunServlet.RunStarter {
       job.setContainerObjectId( carteId );
       // Live events to Tray (CWDI-209), before the job starts.
       RunEventPusher pusher = pusherFactory.create( r.trayJobId, carteId );
-      RunEventAttacher.Detach events = pusher == null ? null : RunEventAttacher.attach( job, pusher );
+      RunEventAttacher.Detach events = pusher == null ? null
+        : RunEventAttacher.attach( job, pusher, r.keepLog ? EndedRuns.key( "job", carteId ) : null );
       try {
         job.start();
         began = true;

@@ -34,7 +34,9 @@ import org.pentaho.di.trans.step.StepMetaDataCombi;
  *   <li>{@code log}: the run's log lines (its own channel and its steps', entries' and sub-runs'), except those at the
  *       Rowlevel log level, where steps write row contents;</li>
  *   <li>{@code error}: a step that finished with errors, or a job entry that failed;</li>
- *   <li>{@code end}: once, when it finishes ({@link RunEventPusher#finish}).</li>
+ *   <li>{@code end}: once, when it finishes ({@link RunEventPusher#finish});</li>
+ *   <li>{@code logline}: when Tray keeps the run's log (CWDI-651), every line of it, Rowlevel included, for Tray to keep
+ *       from the stream ({@link RunLogStream}); the end then waits for the run's log file.</li>
  * </ul>
  * Rows are never sent. Attach after {@code prepareExecution} (a transformation's steps exist from then) and before
  * the run starts; if it doesn't start, call the returned {@link Detach}.
@@ -55,7 +57,13 @@ public final class RunEventAttacher {
   }
 
   public static Detach attach( Trans trans, RunEventPusher pusher ) {
-    LogRelay relay = LogRelay.start( trans.getLogChannelId(), pusher );
+    return attach( trans, pusher, null );
+  }
+
+  /** @param streamKey the run's {@link EndedRuns#key} when Tray keeps its log and wants its lines, else null */
+  public static Detach attach( Trans trans, RunEventPusher pusher, String streamKey ) {
+    RunLogStream stream = stream( streamKey, pusher );
+    LogRelay relay = LogRelay.start( trans.getLogChannelId(), pusher, stream );
     if ( trans.getSteps() != null ) {
       for ( StepMetaDataCombi combi : trans.getSteps() ) {
         attachStep( combi, pusher );
@@ -71,8 +79,7 @@ public final class RunEventAttacher {
       public void transFinished( Trans t ) {
         String state = t.isStopped() ? "stopped" : t.getErrors() > 0 ? "failed" : "finished";
         pusher.enqueue( "status", run(), Map.of( "state", state, "errors", t.getErrors() ) );
-        relay.stop();
-        pusher.finish( state );
+        end( relay, stream, pusher, state );
       }
     } );
     return () -> {
@@ -82,7 +89,13 @@ public final class RunEventAttacher {
   }
 
   public static Detach attach( Job job, RunEventPusher pusher ) {
-    LogRelay relay = LogRelay.start( job.getLogChannelId(), pusher );
+    return attach( job, pusher, null );
+  }
+
+  /** @param streamKey the run's {@link EndedRuns#key} when Tray keeps its log and wants its lines, else null */
+  public static Detach attach( Job job, RunEventPusher pusher, String streamKey ) {
+    RunLogStream stream = stream( streamKey, pusher );
+    LogRelay relay = LogRelay.start( job.getLogChannelId(), pusher, stream );
     job.addJobListener( new JobListener() {
       @Override
       public void jobStarted( Job j ) {
@@ -93,8 +106,7 @@ public final class RunEventAttacher {
       public void jobFinished( Job j ) {
         String state = j.isStopped() ? "stopped" : j.getErrors() > 0 ? "failed" : "finished";
         pusher.enqueue( "status", run(), Map.of( "state", state, "errors", j.getErrors() ) );
-        relay.stop();
-        pusher.finish( state );
+        end( relay, stream, pusher, state );
       }
     } );
     job.addJobEntryListener( new JobEntryListener() {
@@ -117,6 +129,21 @@ public final class RunEventAttacher {
       relay.stop();
       pusher.close();
     };
+  }
+
+  private static RunLogStream stream( String streamKey, RunEventPusher pusher ) {
+    return streamKey != null && RunLogStream.supported()
+      ? new RunLogStream( streamKey, pusher, KettleLogStore.getAppender() ) : null;
+  }
+
+  /** The run ended: without a stream the relay stops and the end goes now; with one, once the log file is written. */
+  private static void end( LogRelay relay, RunLogStream stream, RunEventPusher pusher, String state ) {
+    if ( stream == null ) {
+      relay.stop();
+      pusher.finish( state );
+    } else {
+      stream.ended( state );
+    }
   }
 
   private static void attachStep( StepMetaDataCombi combi, RunEventPusher pusher ) {
@@ -152,16 +179,27 @@ public final class RunEventAttacher {
   static final class LogRelay implements KettleLoggingEventListener {
     private final String root;
     private final RunEventPusher pusher;
+    private final RunLogStream stream;
     private volatile boolean stopped;
 
-    private LogRelay( String root, RunEventPusher pusher ) {
+    private LogRelay( String root, RunEventPusher pusher, RunLogStream stream ) {
       this.root = root;
       this.pusher = pusher;
+      this.stream = stream;
     }
 
     static LogRelay start( String rootChannelId, RunEventPusher pusher ) {
-      LogRelay relay = new LogRelay( rootChannelId, pusher );
+      return start( rootChannelId, pusher, null );
+    }
+
+    /** @param stream where the run's lines go for its kept log (CWDI-651), or null */
+    static LogRelay start( String rootChannelId, RunEventPusher pusher, RunLogStream stream ) {
+      LogRelay relay = new LogRelay( rootChannelId, pusher, stream );
       KettleLogStore.getAppender().addLoggingEventListener( relay );
+      if ( stream != null ) {
+        stream.relay( relay );
+        stream.backfill( rootChannelId );
+      }
       return relay;
     }
 
@@ -178,8 +216,14 @@ public final class RunEventAttacher {
         }
         LogMessage m = (LogMessage) event.getMessage();
         LogLevel level = m.getLevel() == null ? LogLevel.BASIC : m.getLevel();
-        if ( level == LogLevel.ROWLEVEL || !belongsToRun( m.getLogChannelId() ) ) {
+        if ( level == LogLevel.ROWLEVEL && stream == null || !belongsToRun( m.getLogChannelId() ) ) {
           return;
+        }
+        if ( stream != null ) {
+          stream.heard( event ); // the kept log has every line, as the run's log file
+          if ( level == LogLevel.ROWLEVEL ) {
+            return;
+          }
         }
         String text = m.getMessage();
         Map<String, Object> data = new LinkedHashMap<>();

@@ -41,6 +41,8 @@ public final class TrayRunRequest {
   final String serverUrl;
   /** The run's own memory limit in MB, from Tray (CWDI-444); 0 for none. */
   int memoryLimitMb;
+  /** Tray keeps the run's log and wants its lines as they are logged (CWDI-651). */
+  boolean keepLog;
 
   private TrayRunRequest( String trayJobId, Kind kind, boolean repository, String path, String repositoryName,
                           Map<String, String> parameters, Map<String, String> variables, String logLevel,
@@ -97,6 +99,7 @@ public final class TrayRunRequest {
       }
       r.memoryLimitMb = limit.asInt();
     }
+    r.keepLog = body.path( "keepLog" ).asBoolean( false );
     return r;
   }
 

@@ -59,6 +59,8 @@ public class WorkerSnapshotTest {
     assertTrue( "https", capabilities( "https://w:8081", null ).contains( "rows" ) );
     assertTrue( "http, allowed", capabilities( "http://w:8081", "Y" ).contains( "rows" ) );
     assertTrue( capabilities( "http://w:8081", null ).containsAll( List.of( "signed-dispatch", "event-relay" ) ) );
+    // CWDI-651: this Kettle core numbers its log lines, so the worker streams the logs Tray keeps
+    assertTrue( capabilities( "http://w:8081", null ).contains( "log-stream" ) );
   }
 
   private static List<?> capabilities( String advertisedUrl, String logAllowHttp ) throws Exception {

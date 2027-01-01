@@ -47,11 +47,14 @@ final class RunLogFile {
   /** Lines of the run's beginning had left the buffer already. */
   private final boolean lost;
   private final int count;
+  /** The number of the file's last line; 0 when it has none (CWDI-651). */
+  private final int runLast;
   private final long size;
   private final long writtenAt;
 
-  private RunLogFile( Path text, Path index, int bufferFirst, int last, boolean lost, int count, long size,
+  private RunLogFile( Path text, Path index, int bufferFirst, int last, boolean lost, int count, int runLast, long size,
                       long writtenAt ) {
+    this.runLast = runLast;
     this.text = text;
     this.index = index;
     this.bufferFirst = bufferFirst;
@@ -194,6 +197,7 @@ final class RunLogFile {
       RunLogSpill.Spill spill = spills == null || target.root() == null ? null : spills.of( target.root() );
       long offset = 0;
       int count = 0;
+      int runLast = 0;
       int from = first;
       boolean broken = false;
       try ( OutputStream out = new BufferedOutputStream( create( text ), 16 * 1024 );
@@ -208,12 +212,14 @@ final class RunLogFile {
           int sNr = spilled == null || spilled.text == null ? Integer.MAX_VALUE : spilled.nr;
           if ( c != null && c.nr() <= sNr ) {
             offset = append( idx, out, c.nr(), c.text(), offset );
+            runLast = c.nr();
             if ( c.nr() == sNr ) {
               spilled.advance(); // in both: it left the buffer while it was copied
             }
             c = copied.hasNext() ? copied.next() : null;
           } else {
             offset = append( idx, out, sNr, spilled.text, offset );
+            runLast = sNr;
             spilled.advance();
           }
           count++;
@@ -234,7 +240,7 @@ final class RunLogFile {
       if ( !complete && spills != null && target.root() != null && spills.whole( target.root(), since ) ) {
         complete = true;
       }
-      files.add( new RunLogFile( text, index, complete ? 1 : from, last, !complete, count, offset, now ) );
+      files.add( new RunLogFile( text, index, complete ? 1 : from, last, !complete, count, runLast, offset, now ) );
     }
     return files;
   }
@@ -392,6 +398,11 @@ final class RunLogFile {
 
   int lines() {
     return count;
+  }
+
+  /** The number of the file's last line in the log buffer; 0 when it has none (CWDI-651). */
+  int lastLineOfRun() {
+    return runLast;
   }
 
   boolean lostItsStart() {

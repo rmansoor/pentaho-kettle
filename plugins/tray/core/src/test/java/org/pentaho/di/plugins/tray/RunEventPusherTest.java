@@ -131,6 +131,57 @@ public class RunEventPusherTest {
   }
 
   @Test
+  public void logLinesGoInPushesUnderTrayLimitAndTheEndAfterTheLastOfThem() throws Exception {
+    pusher.enqueue( "status", RunEventAttacher.run(), Map.of( "state", "running" ) );
+    String text = "x".repeat( 10_000 );
+    int prev = 0;
+    for ( int nr = 1; nr <= 300; nr++ ) {
+      assertTrue( pusher.offerLine( Map.of( "nr", nr, "prev", prev, "text", text ) ) );
+      prev = nr;
+    }
+    pusher.finish( "finished", Map.of( "lastLine", 300 ) );
+
+    assertTrue( StubTray.await( () -> pusher.isClosed(), 10_000 ) );
+    assertTrue( "more than one push", pushes().size() > 1 );
+    for ( StubTray.Request r : pushes() ) {
+      assertTrue( "under Tray's 1 MiB", r.raw.length < 1024 * 1024 );
+    }
+    List<String> kinds = pushes().stream().flatMap( r -> kinds( r ).stream() ).collect( Collectors.toList() );
+    assertEquals( 302, kinds.size() );
+    assertEquals( "end", kinds.get( kinds.size() - 1 ) );
+    assertEquals( 300, kinds.stream().filter( "logline"::equals ).count() );
+    JsonNode end = pushes().get( pushes().size() - 1 ).body.path( "events" );
+    assertEquals( 300, end.get( end.size() - 1 ).path( "data" ).path( "lastLine" ).asInt() );
+  }
+
+  @Test
+  public void aPushHasAtMostTheEventsTrayTakesAndManyLinesGoInOneFlush() throws Exception {
+    for ( int i = 0; i < 300; i++ ) {
+      pusher.enqueue( "log", RunEventAttacher.run(), Map.of( "message", "live " + i ) );
+    }
+    for ( int nr = 1; nr <= 3000; nr++ ) {
+      assertTrue( pusher.offerLine( Map.of( "nr", nr, "prev", nr - 1, "text", "l" ) ) );
+    }
+    pusher.flush();
+
+    assertTrue( "one flush sends the lines in several pushes", pushes().size() >= 7 );
+    int events = 0;
+    for ( StubTray.Request r : pushes() ) {
+      assertTrue( "Tray takes at most 500 events a push", r.body.path( "events" ).size() <= RunEventPusher.MAX_EVENTS );
+      events += r.body.path( "events" ).size();
+    }
+    assertEquals( 3300, events );
+  }
+
+  @Test
+  public void aFullLineQueueRefusesALineInsteadOfWaiting() {
+    for ( int i = 0; i < RunEventPusher.MAX_LINES; i++ ) {
+      assertTrue( pusher.offerLine( Map.of( "nr", i + 1, "prev", i, "text", "l" ) ) );
+    }
+    assertFalse( pusher.offerLine( Map.of( "nr", 0, "prev", 0, "text", "one too many" ) ) );
+  }
+
+  @Test
   public void withoutASecretNothingIsSent() {
     secret = null;
     pusher.enqueue( "status", null, Map.of() );

@@ -427,6 +427,7 @@ final class EndedRuns {
             bytes += file.bytes();
           }
         }
+        RunLogStream.logWritten( key, file == null ? -1 : file.lastLineOfRun() ); // CWDI-651
         if ( file == null ) {
           log.logError( "Couldn't write the log of run " + e.carteId() + " to a file; it stays in Kettle's log buffer" );
           continue;
