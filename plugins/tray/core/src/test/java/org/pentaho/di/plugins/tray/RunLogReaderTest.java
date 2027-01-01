@@ -16,6 +16,9 @@ import org.pentaho.di.core.logging.KettleLoggingEvent;
 import org.pentaho.di.core.logging.LogLevel;
 import org.pentaho.di.core.logging.LogMessage;
 import org.pentaho.di.core.logging.LoggingBuffer;
+import org.pentaho.di.core.logging.LoggingObjectType;
+import org.pentaho.di.core.logging.LoggingRegistry;
+import org.pentaho.di.core.logging.SimpleLoggingObject;
 
 /** Paging through a run's log in the buffer all runs share (CWDI-230). */
 public class RunLogReaderTest {
@@ -43,6 +46,33 @@ public class RunLogReaderTest {
 
   private static int count( String text ) {
     return (int) text.lines().count();
+  }
+
+  /** CWDI-650: lines the run's own cap took out are missing, though the buffer reaches back before the run. */
+  @Test
+  public void saysLinesAreMissingWhenTheRunsOwnCapTookThem() {
+    LoggingRegistry registry = LoggingRegistry.getInstance();
+    String run = registry.registerLoggingSource(
+      new SimpleLoggingObject( "capped run " + System.nanoTime(), LoggingObjectType.JOB, null ) );
+    try {
+      buffer.setMaxNrLinesPerRun( 10 );
+      log( "other", "before", T0 - 1 );
+      int firstOfRun = log( run, "line 0", T0 );
+      for ( int i = 1; i < 20; i++ ) {
+        log( run, "line " + i, T0 );
+      }
+      RunLogReader reader = new RunLogReader( buffer, 100_000 );
+      RunLogReader.Page end = reader.read( run, STARTED, 0 );
+      assertEquals( 10, count( end.text() ) );
+      assertTrue( end.text().endsWith( "line 19\n" ) );
+      assertTrue( "lines 0-9 are gone", end.truncated() );
+
+      RunLogReader.Page fromStart = reader.read( run, STARTED, firstOfRun );
+      assertEquals( 10, count( fromStart.text() ) );
+      assertTrue( fromStart.truncated() );
+    } finally {
+      registry.removeIncludingChildren( run );
+    }
   }
 
   @Test

@@ -867,6 +867,13 @@ public class Const {
   public static final String KETTLE_MAX_LOG_SIZE_IN_LINES = "KETTLE_MAX_LOG_SIZE_IN_LINES";
 
   /**
+   * [helix] CWDI-650: the most lines one run (a transformation or job and everything under it) keeps in the central log
+   * buffer. Past it, the run's own oldest lines leave first, so a chatty run no longer pushes out other runs' lines.
+   * 0 (the default) means no cap per run; the shared cap ({@link #KETTLE_MAX_LOG_SIZE_IN_LINES}) still applies.
+   */
+  public static final String KETTLE_MAX_LOG_LINES_PER_RUN = "KETTLE_MAX_LOG_LINES_PER_RUN";
+
+  /**
    * System wide flag to set the maximum age (in minutes) of a log line while being kept internally by Kettle. Set to 0
    * to keep all rows indefinitely (default)
    */

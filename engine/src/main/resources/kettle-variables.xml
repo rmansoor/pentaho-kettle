@@ -192,6 +192,15 @@
   </kettle-variable>
 
   <kettle-variable>
+    <description>The maximum number of log lines one run (a transformation or job with everything it runs) keeps in
+      the log lines kept internally by Kettle. Past it, the run's own oldest lines go first, so one chatty run no longer
+      pushes out the other runs' lines. Set to 0 for no limit per run (default). Tray workers use 20000.
+    </description>
+    <variable>KETTLE_MAX_LOG_LINES_PER_RUN</variable>
+    <default-value>0</default-value>
+  </kettle-variable>
+
+  <kettle-variable>
     <description>The maximum age (in minutes) of a log line while being kept internally by Kettle. Set to 0 to keep all
       rows indefinitely (default)
     </description>

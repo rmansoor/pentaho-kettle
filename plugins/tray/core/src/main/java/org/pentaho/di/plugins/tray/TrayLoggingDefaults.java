@@ -27,6 +27,9 @@ import org.pentaho.di.www.SlaveServerConfig;
  *   <li>{@code KETTLE_MAX_LOG_BUFFER_SIZE_MB=4}: each {@code Result}'s copy of the log keeps its last ~1 M characters;</li>
  *   <li>{@code KETTLE_MAX_LOG_SIZE_IN_LINES=50000} and {@code KETTLE_MAX_LOG_TIMEOUT_IN_MINUTES=240}: the shared log
  *       buffer (about 14 MB at most);</li>
+ *   <li>{@code KETTLE_MAX_LOG_LINES_PER_RUN=20000} (CWDI-650): one run keeps at most that many of those lines; past it
+ *       its own oldest lines leave first (into its run log file), so a Debug run no longer pushes out the other runs'
+ *       lines;</li>
  *   <li>{@code KETTLE_MAX_JOB_TRACKER_SIZE=500} and {@code KETTLE_MAX_JOB_ENTRIES_LOGGED=500}: a job's history;</li>
  *   <li>{@code KETTLE_CARTE_OBJECT_TIMEOUT_MINUTES=60}: ended runs leave Carte after an hour, not a day (a Carte
  *       configuration's {@code object_timeout_minutes} still wins);</li>
@@ -57,6 +60,7 @@ public class TrayLoggingDefaults implements KettleLifecycleListener {
     Map<String, String> d = new LinkedHashMap<>();
     d.put( Const.KETTLE_MAX_LOG_BUFFER_SIZE_MB, "4" );
     d.put( Const.KETTLE_MAX_LOG_SIZE_IN_LINES, "50000" );
+    d.put( Const.KETTLE_MAX_LOG_LINES_PER_RUN, "20000" );
     d.put( Const.KETTLE_MAX_LOG_TIMEOUT_IN_MINUTES, "240" );
     d.put( Const.KETTLE_MAX_JOB_TRACKER_SIZE, "500" );
     d.put( Const.KETTLE_MAX_JOB_ENTRIES_LOGGED, "500" );
