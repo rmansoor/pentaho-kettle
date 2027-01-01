@@ -116,6 +116,27 @@ public class EndedRunsTest {
     }
   }
 
+  /** CWDI-651: the stream of the run's log ends at the file's last line, so Tray knows whether it has all of it. */
+  @Test
+  public void aStreamedRunHearsTheLastLineOfItsFile() throws Exception {
+    String id = run( "ended", 5 );
+    List<org.pentaho.di.core.logging.KettleLoggingEvent> lines =
+      buffer().getLogBufferFromTo( id, false, 0, buffer().getLastBufferLineNr() );
+    int last = lines.get( lines.size() - 1 ).getBufferLineNr();
+    run( "after", 3 );
+    RunLogStreamTest.Recorder pusher = new RunLogStreamTest.Recorder();
+    new RunLogStream( EndedRuns.key( "trans", "carte-1" ), pusher, buffer() ).ended( "finished" );
+    EndedRuns store = store( 1L << 30 );
+    ended.add( ended( "carte-1", id, clock.get() ) );
+
+    clock.addAndGet( EndedRuns.SETTLE_MS );
+    store.sweep( carte, false );
+
+    assertEquals( last, store.file( "trans", "carte-1" ).lastLineOfRun() );
+    assertTrue( StubTray.await( () -> pusher.end != null, 5000 ) );
+    assertEquals( last, pusher.end.get( "lastLine" ) );
+  }
+
   @Test
   public void anEndedRunsLogMovesToAFileThenTheRunLeavesCarteAfterTheGraceTime() throws Exception {
     String neighbour = run( "neighbour", 10 );

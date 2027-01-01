@@ -226,6 +226,7 @@ public class LoggingBuffer {
   public void doAppend( KettleLoggingEvent event ) {
     if ( event.getMessage() instanceof LogMessage ) {
       BufferLine bufferLine = new BufferLine( event );
+      event.setBufferLineNr( bufferLine.getNr() ); // CWDI-651: listeners learn where the line is in this buffer
       int perRun = perRunSize;
       if ( perRun > 0 ) {
         appendToRun( bufferLine, perRun );

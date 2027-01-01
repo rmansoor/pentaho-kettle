@@ -22,6 +22,9 @@ public class KettleLoggingEvent {
 
   private LogLevel level;
 
+  /** The line's number in the log buffer that kept it; 0 until one did (CWDI-651). */
+  private int bufferLineNr;
+
   public KettleLoggingEvent() {
     this( null, System.currentTimeMillis(), LogLevel.BASIC );
   }
@@ -55,6 +58,18 @@ public class KettleLoggingEvent {
 
   public void setLevel( LogLevel level ) {
     this.level = level;
+  }
+
+  /**
+   * The number the log buffer gave this line when it kept it, the same as its {@link BufferLine#getNr()}. Listeners of
+   * the buffer see it set; 0 for a line the buffer didn't keep.
+   */
+  public int getBufferLineNr() {
+    return bufferLineNr;
+  }
+
+  public void setBufferLineNr( int bufferLineNr ) {
+    this.bufferLineNr = bufferLineNr;
   }
 
 }

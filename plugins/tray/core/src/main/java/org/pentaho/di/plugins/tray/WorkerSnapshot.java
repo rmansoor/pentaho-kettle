@@ -212,6 +212,9 @@ public class WorkerSnapshot {
     // CWDI-230: this worker serves its run logs through trayLog, only advertised when it would answer.
     List<String> capabilities = new ArrayList<>( List.of( TraySignature.CAPABILITY, "event-relay",
       TrayControlServlet.CAPABILITY ) );
+    if ( RunLogStream.supported() ) {
+      capabilities.add( RunLogStream.CAPABILITY ); // CWDI-651: streams the lines of the logs Tray keeps
+    }
     if ( TrayRestartServlet.servedHere() ) {
       capabilities.add( TrayRestartServlet.CAPABILITY ); // CWDI-459
     }

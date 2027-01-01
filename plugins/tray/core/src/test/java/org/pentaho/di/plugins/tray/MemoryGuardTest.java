@@ -282,6 +282,8 @@ public class MemoryGuardTest {
       + "\"source\":{\"type\":\"file\",\"path\":\"/etl/a.ktr\"}";
     assertEquals( 0, TrayRunRequest.parse( json.readTree( base + "}" ) ).memoryLimitMb );
     assertEquals( 512, TrayRunRequest.parse( json.readTree( base + ",\"memoryLimitMb\":512}" ) ).memoryLimitMb );
+    assertFalse( "CWDI-651", TrayRunRequest.parse( json.readTree( base + "}" ) ).keepLog );
+    assertTrue( TrayRunRequest.parse( json.readTree( base + ",\"keepLog\":true}" ) ).keepLog );
     try {
       TrayRunRequest.parse( json.readTree( base + ",\"memoryLimitMb\":-1}" ) );
       throw new AssertionError( "a negative limit is refused" );
