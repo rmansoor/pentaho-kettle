@@ -12,6 +12,10 @@ import java.util.Map;
 import java.util.Set;
 
 import org.pentaho.di.core.RowSet;
+import org.pentaho.di.core.logging.BufferLine;
+import org.pentaho.di.core.logging.LogMessageInterface;
+import org.pentaho.di.core.logging.LoggingBuffer;
+import org.pentaho.di.core.logging.LoggingRegistry;
 import org.pentaho.di.core.row.RowMetaInterface;
 import org.pentaho.di.core.row.ValueMetaInterface;
 import org.pentaho.di.job.Job;
@@ -31,6 +35,9 @@ import org.pentaho.di.trans.step.StepMetaDataCombi;
  * </ul>
  * each row at a size estimated from its layout. Anything else a step keeps isn't counted; the guard's heap figure still
  * sees it. A job counts the transformations and jobs it runs now.
+ * <p>
+ * Since CWDI-647 it also counts what the run's logging holds ({@link #logBytes}): its lines in Kettle's shared log
+ * buffer, and for a job its tracker entries and its result's log text.
  */
 final class MemoryEstimate {
 
@@ -47,6 +54,10 @@ final class MemoryEstimate {
   /** A text value of unknown length. */
   static final int UNKNOWN_TEXT_LENGTH = 32;
   private static final int MAX_DEPTH = 16;
+  /** About what one line in Kettle's log buffer holds: measured 271 bytes for an 80-character line (CWDI-641). */
+  static final long LINE_BYTES = 270;
+  /** About what one job tracker entry holds, with its light copy of a result (CWDI-641). */
+  static final long TRACKER_BYTES = 500;
 
   private MemoryEstimate() {
   }
@@ -104,6 +115,55 @@ final class MemoryEstimate {
       Job j = e == null ? null : e.getJob();
       if ( j != null && j != job ) {
         bytes += of( j, depth + 1 );
+      }
+    }
+    return bytes;
+  }
+
+  /** The lines in Kettle's log buffer per channel, counted in one pass. */
+  @SuppressWarnings( "deprecation" ) // the iterator is the only way to read every line without copying
+  static Map<String, Integer> linesPerChannel( LoggingBuffer buffer ) {
+    Map<String, Integer> lines = new java.util.HashMap<>();
+    if ( buffer == null ) {
+      return lines;
+    }
+    for ( java.util.Iterator<BufferLine> it = buffer.getBufferIterator(); it.hasNext(); ) {
+      if ( it.next().getEvent().getMessage() instanceof LogMessageInterface m && m.getLogChannelId() != null ) {
+        lines.merge( m.getLogChannelId(), 1, Integer::sum );
+      }
+    }
+    return lines;
+  }
+
+  /** What a run's lines in the log buffer hold: its channel's and those of every channel below it. */
+  static long logBytes( String channelId, Map<String, Integer> lines ) {
+    if ( channelId == null || lines.isEmpty() ) {
+      return 0;
+    }
+    long n = 0;
+    for ( String id : LoggingRegistry.getInstance().getLogChannelChildren( channelId ) ) {
+      n += lines.getOrDefault( id, 0 );
+    }
+    return n * LINE_BYTES;
+  }
+
+  /**
+   * A job's logging memory: its lines, its tracker entries, its result's log text (two bytes a character) and the rows
+   * its result holds.
+   */
+  static long logBytes( Job job, Map<String, Integer> lines ) {
+    long bytes = logBytes( job.getLogChannelId(), lines );
+    org.pentaho.di.core.gui.JobTracker tracker = job.getJobTracker();
+    if ( tracker != null ) {
+      bytes += (long) tracker.getTotalNumberOfItems() * TRACKER_BYTES;
+    }
+    org.pentaho.di.core.Result result = job.getResult();
+    if ( result != null ) {
+      bytes += 2L * result.getLogText().length();
+      List<org.pentaho.di.core.RowMetaAndData> rows = result.getRows();
+      if ( rows != null && !rows.isEmpty() ) {
+        org.pentaho.di.core.RowMetaAndData first = rows.get( 0 );
+        bytes += rows.size() * rowBytes( first == null ? null : first.getRowMeta() );
       }
     }
     return bytes;
