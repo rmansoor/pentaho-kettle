@@ -66,7 +66,7 @@ final class EndedRuns {
   /** The folder below the Kettle home; one folder in it per worker, as several Cartes can share a Kettle home. */
   static final String FOLDER = "tray-run-logs";
   /** How long after its end a run is left alone: its finish listeners (a log table, Tray's end) read the buffer. */
-  static final long SETTLE_MS = 5_000;
+  static final long SETTLE_MS = 2_000;
   static final long PERIOD_MS = 5_000;
   /** The most runs whose logs are written in one pass over the buffer (each has two files open meanwhile). */
   static final int BATCH = 200;
@@ -84,10 +84,18 @@ final class EndedRuns {
   private static final Map<Object, List<String>> CHANNELS =
     java.util.Collections.synchronizedMap( new java.util.WeakHashMap<>() );
 
-  /** A run Carte holds has ended: its channels are noted. */
+  /**
+   * A run Carte holds has ended: its channels are noted, and its log is moved soon after the settle time, not at the
+   * next regular look. On a worker ending dozens of short runs a second the shared buffer holds only seconds of lines.
+   */
   static void ended( Object run, String channelId ) {
     if ( channelId != null ) {
       CHANNELS.put( run, List.copyOf( LoggingRegistry.getInstance().getLogChannelChildren( channelId ) ) );
+    }
+    synchronized ( EndedRuns.class ) {
+      if ( loop != null && look != null && SOON.compareAndSet( false, true ) ) {
+        loop.schedule( look, SETTLE_MS + 100, TimeUnit.MILLISECONDS );
+      }
     }
   }
 
@@ -113,6 +121,10 @@ final class EndedRuns {
   private static final ReadWriteLock TURNS = new ReentrantReadWriteLock();
   private static EndedRuns running;
   private static ScheduledExecutorService loop;
+  /** One look at Carte's ended runs, for a run that just ended; null when not running. */
+  private static Runnable look;
+  /** Whether a look is due soon already. */
+  private static final java.util.concurrent.atomic.AtomicBoolean SOON = new java.util.concurrent.atomic.AtomicBoolean();
 
   private final Path folder;
   private final LoggingBuffer buffer;
@@ -178,11 +190,16 @@ final class EndedRuns {
     } );
     EndedRuns store = running;
     loop.scheduleWithFixedDelay( () -> store.sweep( carte, false ), PERIOD_MS, PERIOD_MS, TimeUnit.MILLISECONDS );
+    look = () -> {
+      SOON.set( false );
+      store.sweep( carte, false );
+    };
     log.logBasic( "An ended run's log moves to a file " + SETTLE_MS / 1000 + " s after its end, kept " + hours
       + " h (at most " + mb + " MB); the run leaves Carte " + Math.max( 0, grace ) + " min after its end (CWDI-645)" );
   }
 
   static synchronized void stop() {
+    look = null;
     if ( loop != null ) {
       loop.shutdownNow();
       loop = null;
