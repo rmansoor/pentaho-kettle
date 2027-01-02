@@ -10,6 +10,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.List;
 
 import org.junit.Test;
 import org.pentaho.di.job.Job;
@@ -64,5 +65,18 @@ public class RunUsageTest {
     RunUsage.noteCurrentThread( run );
     RunUsage.Figures f = RunUsage.of( run, began );
     assertEquals( true, f.allocatedBytes > keep.length * 16_384L );
+  }
+
+  /** CWDI-454: the most the memory guard saw the run hold goes with its figures. */
+  @Test
+  public void theGuardsPeakGoesWithTheFigures() {
+    Object run = new Object();
+    Instant began = Instant.parse( "2026-12-22T10:00:00Z" );
+    RunUsage.note( run, 1, began.plusSeconds( 1 ), 2_000_000L, 100 );
+    assertEquals( -1, RunUsage.of( run, began ).peakHeldBytes );
+    assertEquals( false, RunUsage.of( run, began ).toJson().containsKey( "peakHeldBytes" ) );
+    MemoryGuard.notePeaks( List.of( new MemoryGuard.Candidate( run, "p", began, 5_000_000L, 0 ) ) );
+    assertEquals( 5_000_000L, RunUsage.of( run, began ).peakHeldBytes );
+    assertEquals( 5_000_000L, RunUsage.of( run, began ).toJson().get( "peakHeldBytes" ) );
   }
 }

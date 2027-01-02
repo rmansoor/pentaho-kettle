@@ -31,16 +31,26 @@ final class RunUsage {
   static final class Figures {
     final long cpuMs;
     final long allocatedBytes;
+    /** The most the memory guard saw the run hold (CWDI-454); -1 when it never looked at it. An estimate. */
+    final long peakHeldBytes;
 
     Figures( long cpuMs, long allocatedBytes ) {
+      this( cpuMs, allocatedBytes, -1 );
+    }
+
+    Figures( long cpuMs, long allocatedBytes, long peakHeldBytes ) {
       this.cpuMs = cpuMs;
       this.allocatedBytes = allocatedBytes;
+      this.peakHeldBytes = peakHeldBytes;
     }
 
     Map<String, Object> toJson() {
       Map<String, Object> m = new HashMap<>();
       m.put( "cpuMs", cpuMs );
       m.put( "allocatedBytes", allocatedBytes );
+      if ( peakHeldBytes >= 0 ) {
+        m.put( "peakHeldBytes", peakHeldBytes );
+      }
       return m;
     }
   }
@@ -106,7 +116,7 @@ final class RunUsage {
         cpu += f.cpuNanos;
         allocated += f.allocatedBytes;
       }
-      return new Figures( cpu / 1_000_000L, allocated );
+      return new Figures( cpu / 1_000_000L, allocated, MemoryGuard.peak( run, began ) );
     }
   }
 
