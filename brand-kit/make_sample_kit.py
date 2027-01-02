@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 """Write the sample brand kit (CWBA-1501): plain colour PNG/ICO files, for tests and as a template.
 Usage: make_sample_kit.py <folder> [Name]"""
 import os
@@ -35,7 +37,9 @@ def make(folder, name="Sample Co Integration"):
     with open(os.path.join(folder, "images", "app-small.ico"), "wb") as f:
         f.write(ico(16, (0, 90, 140)))
     with open(os.path.join(folder, "laf-overlay.properties"), "w", encoding="utf-8") as f:
-        f.write("# Brand kit for the PDI client. Paths are relative to this file.\n"
+        f.write("# SPDX-FileCopyrightText: 2026 CrossWalk Data\n"
+                "# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary\n"
+                "# Brand kit for the PDI client. Paths are relative to this file.\n"
                 "splash_image=images/splash.png\n"
                 "splash_icon=images/app.ico\n"
                 "spoon_icon=images/app.ico\n"

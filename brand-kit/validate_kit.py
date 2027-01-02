@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
 """Check a PDI client brand kit (CWBA-1501). Usage: validate_kit.py <kit folder>
 
 A kit is a folder with laf-overlay.properties and the images it names, relative to the file.
