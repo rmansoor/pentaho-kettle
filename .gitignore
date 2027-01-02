@@ -24,3 +24,7 @@ rebel-remote.xml
 plugins/avro-format/core/abc
 # .github/ci-meta-inject-for-tests.sh
 plugins/.ci-meta-inject-for-tests/
+
+# Python byte code (brand-kit tests)
+__pycache__/
+*.pyc
