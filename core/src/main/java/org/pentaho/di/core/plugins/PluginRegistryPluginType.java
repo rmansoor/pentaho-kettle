@@ -15,9 +15,11 @@
 package org.pentaho.di.core.plugins;
 
 import java.lang.annotation.Annotation;
-import java.util.ArrayList;
+import java.lang.reflect.InvocationTargetException;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.pentaho.di.core.Const;
 import org.pentaho.di.core.exception.KettlePluginException;
@@ -83,20 +85,77 @@ public class PluginRegistryPluginType extends BasePluginType implements PluginTy
   }
 
   private static class NativePlugin {
-    Class<?> clazz;
-    String id, name, desc;
+    final Class<?> clazz;
+    final String id, name, desc;
 
-    public NativePlugin( Class<?> clazz, String id, String name, String desc ) {
+    NativePlugin( Class<?> clazz, String id, String name, String desc ) {
       this.clazz = clazz;
       this.id = id;
+      this.name = name;
       this.desc = desc;
     }
   }
 
-  private static List<NativePlugin> natives = new ArrayList<NativePlugin>();
+  private static final List<NativePlugin> natives = new CopyOnWriteArrayList<>();
 
+  /**
+   * Registers a registry extension by its class, for tests and embedded uses where the class has no plugin folder and
+   * is not listed in kettle-registry-extensions.xml. It is picked up the next time the registry initialises
+   * ({@link PluginRegistry#init()}). Registering the same class again replaces the earlier entry.
+   */
   public static void registerNative( Class<?> clazz, String id, String name, String desc ) {
+    removeNative( clazz );
     natives.add( new NativePlugin( clazz, id, name, desc ) );
+  }
+
+  /** Removes a class added with {@link #registerNative}; for tests. */
+  static void removeNative( Class<?> clazz ) {
+    natives.removeIf( np -> np.clazz == clazz );
+  }
+
+  /**
+   * Registers the extensions in kettle-registry-extensions.xml, as before, then the ones added with
+   * {@link #registerNative} (CWDI-381: these used to be kept but never registered).
+   */
+  @Override
+  protected void registerNatives() throws KettlePluginException {
+    super.registerNatives();
+    for ( NativePlugin np : natives ) {
+      registry.registerPlugin( getClass(), new NativeExtensionPlugin( np ) );
+    }
+  }
+
+  /**
+   * A native extension loads from the class it was registered with, so a class from another class loader (a test, an
+   * embedding application) loads too.
+   */
+  private static final class NativeExtensionPlugin extends Plugin implements ClassLoadingPluginInterface {
+    private final Class<?> clazz;
+
+    NativeExtensionPlugin( NativePlugin np ) {
+      super( new String[] { np.id }, PluginRegistryPluginType.class, PluginRegistryExtension.class, "", np.name,
+        np.desc, null, false, true, Collections.singletonMap( PluginRegistryExtension.class, np.clazz.getName() ),
+        Collections.emptyList(), null, null );
+      this.clazz = np.clazz;
+    }
+
+    @Override
+    public <T> T loadClass( Class<T> pluginClass ) {
+      if ( !pluginClass.isAssignableFrom( clazz ) ) {
+        return null;
+      }
+      try {
+        return pluginClass.cast( clazz.getDeclaredConstructor().newInstance() );
+      } catch ( ReflectiveOperationException e ) {
+        Throwable cause = e instanceof InvocationTargetException ? e.getCause() : e;
+        throw new IllegalStateException( "Unable to create registry extension " + clazz.getName(), cause );
+      }
+    }
+
+    @Override
+    public ClassLoader getClassLoader() {
+      return clazz.getClassLoader();
+    }
   }
 
   @Override
