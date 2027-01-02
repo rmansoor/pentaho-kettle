@@ -182,6 +182,9 @@ public abstract class BasePluginType implements PluginTypeInterface {
   @Override
   public void searchPlugins() throws KettlePluginException {
     registerNatives();
+    if ( !PluginRegistry.isScanPluginFolders() ) {
+      return; // CWBA-885: the folders are scanned later, by the application that owns them
+    }
     registerPluginJars();
     registerXmlPlugins();
   }
@@ -841,7 +844,7 @@ public abstract class BasePluginType implements PluginTypeInterface {
     for ( JarFileAnnotationPlugin jarFilePlugin : jarFilePlugins ) {
 
       URLClassLoader urlClassLoader =
-        createUrlClassLoader( jarFilePlugin.getJarFile(), getClass().getClassLoader() );
+        createUrlClassLoader( jarFilePlugin.getJarFile(), PluginRegistry.folderPluginParent( getClass() ) );
 
       try {
         Class<?> clazz = urlClassLoader.loadClass( jarFilePlugin.getClassName() );

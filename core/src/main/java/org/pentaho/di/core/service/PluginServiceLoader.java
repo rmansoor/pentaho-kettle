@@ -80,7 +80,8 @@ public class PluginServiceLoader {
           // classloader of the plugin, then wrap it
           if ( spi.useProxyWrap() ) {
             service =
-                (T) Proxy.newProxyInstance( PluginServiceLoader.class.getClassLoader(),
+                // the API's own loader sees the API, which kettle-core's may not (CWBA-885: an API in a plugin)
+                (T) Proxy.newProxyInstance( apiInterface.getClassLoader(),
                   new Class[] {
                     apiInterface },
                   new WrappingClassLoaderChangingInvocationHandler( service ) );

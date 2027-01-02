@@ -417,6 +417,47 @@ public class PluginRegistry {
     return loader != null ? loader : PluginRegistry.class.getClassLoader();
   }
 
+  /** The parent of every plugin found in a plugin folder, when set (CWBA-885); null: each type's loader. */
+  private static volatile ClassLoader folderPluginParent;
+
+  /** Whether plugin types scan the plugin folders (CWBA-885); on unless the application turns it off. */
+  private static volatile boolean scanPluginFolders = true;
+
+  /**
+   * Makes {@code loader} the parent of the class loader of every plugin found in a plugin folder (a jar with an
+   * annotated class, or a {@code plugin.xml}), at registration and when it is loaded, whatever the plugin's type.
+   * Native plugins keep their type's loader. A server that keeps kettle-engine and the plugin folders in its
+   * Pipelines plugin sets that plugin's class loader (a child of kettle-core's), so the folder plugins of kettle-core's
+   * own types (extension points, service providers...) see the engine as the step plugins do (CWBA-885).
+   * Set it before the folders are scanned ({@link #init()}); null goes back to each type's loader.
+   */
+  public static void setFolderPluginParent( ClassLoader loader ) {
+    folderPluginParent = loader;
+  }
+
+  public static ClassLoader getFolderPluginParent() {
+    return folderPluginParent;
+  }
+
+  /**
+   * Turns the scan of the plugin folders on or off: off, plugin types register only their native plugins. A server
+   * whose plugin folders belong to its Pipelines plugin starts Kettle's base layer with the scan off, and turns it on
+   * when that plugin starts the engine, which registers every type again (CWBA-885).
+   */
+  public static void setScanPluginFolders( boolean scan ) {
+    scanPluginFolders = scan;
+  }
+
+  public static boolean isScanPluginFolders() {
+    return scanPluginFolders;
+  }
+
+  /** The parent of a folder plugin's class loader: {@link #setFolderPluginParent}'s, else its type's loader. */
+  static ClassLoader folderPluginParent( Class<?> pluginType ) {
+    ClassLoader parent = folderPluginParent;
+    return parent != null ? parent : typeLoader( pluginType );
+  }
+
   private KettleURLClassLoader createClassLoader( PluginInterface plugin ) throws MalformedURLException,
     UnsupportedEncodingException {
     List<String> jarFiles = plugin.getLibraries();
@@ -425,7 +466,8 @@ public class PluginRegistry {
       File jarfile = new File( jarFiles.get( i ) );
       urls[i] = new URL( URLDecoder.decode( jarfile.toURI().toURL().toString(), "UTF-8" ) );
     }
-    ClassLoader classLoader = typeLoader( plugin.getPluginType() );
+    ClassLoader classLoader =
+      plugin.isNativePlugin() ? typeLoader( plugin.getPluginType() ) : folderPluginParent( plugin.getPluginType() );
     String[] patterns = parentClassloaderPatternMap.get( plugin );
     if ( patterns != null ) {
       return new KettleSelectiveParentFirstClassLoader( urls, classLoader, plugin.getDescription(), patterns );

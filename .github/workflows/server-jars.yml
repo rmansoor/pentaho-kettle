@@ -106,13 +106,24 @@ jobs:
       # the server-jars build doesn't take on the whole kettle-core suite.
       # kettle-core's Helix changes: the staged plugin changes hook, and the VFS options vfsc gets (CWBA-741)
       # It is also packaged and published: the server's kettle-core must be this one, or neither change is on the server.
-      - name: Build kettle-core and test its Helix changes (staged plugin changes hook, VFS options, plugin parent loader)
+      - name: Build kettle-core and test its Helix changes (staged plugin changes hook, VFS options, plugin parent loaders)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # install, not package: later steps need this branch's kettle-core and its tests jar from the local repository.
           # Otherwise Maven's daily snapshot check fetches GitHub Packages' older kettle-core, which has no tests jar.
-          .github/ci-mvn.sh -B -ntp -pl core install -Dtest='StagedPluginChangesTest,KettleVFSTest,KettleVFSRunVariablesTest,PluginParentLoaderTest' -Dsurefire.failIfNoSpecifiedTests=false
+          .github/ci-mvn.sh -B -ntp -pl core install -Dtest='StagedPluginChangesTest,KettleVFSTest,KettleVFSRunVariablesTest,PluginParentLoaderTest,FolderPluginParentTest,ServiceProxyLoaderTest,SplitPackageFragmentTypeTest' -Dsurefire.failIfNoSpecifiedTests=false
+
+      # CWBA-885: pdi-engine-api sits next to kettle-core in the server's WEB-INF/lib. It defines two classes in
+      # kettle-core's packages (EnginePluginType, EnginePlugin); its jar must not carry a copy of the rest of them.
+      - name: Build pdi-engine-api, with only its own classes of kettle-core's packages
+        run: |
+          set -euo pipefail
+          .github/ci-mvn.sh -B -ntp -pl engine-ext/api package -DskipTests
+          jar=engine-ext/api/target/pdi-engine-api-11.1.0.0-SNAPSHOT.jar
+          own=$(unzip -Z1 "$jar" | grep -E '^org/pentaho/di/core/.*\.class$' | sort | tr '\n' ' ')
+          [ "$own" = 'org/pentaho/di/core/annotations/EnginePlugin.class org/pentaho/di/core/plugins/EnginePluginType.class ' ] \
+            || { echo "::error::$jar carries kettle-core classes: $own"; exit 1; }
 
       - name: kettle-core carries the Helix changes
         run: |
@@ -120,6 +131,11 @@ jobs:
           jar=core/target/kettle-core-11.1.0.0-SNAPSHOT.jar
           unzip -Z1 "$jar" | grep -qx 'org/pentaho/di/core/plugins/StagedPluginChanges.class' \
             || { echo "::error::$jar has no StagedPluginChanges (CWDI-361)"; exit 1; }
+          # CWBA-885: pentaho-metadata's legacy model (in the server's web application) needs them; kettle-engine is the
+          # Pipelines plugin's
+          for c in org/pentaho/di/core/changed/ChangedFlag.class org/pentaho/di/core/NotePadMeta.class; do
+            unzip -Z1 "$jar" | grep -qx "$c" || { echo "::error::$jar has no $c (CWBA-885)"; exit 1; }
+          done
           unzip -p "$jar" org/pentaho/di/core/vfs/KettleVFSImpl.class | strings | grep -qx 'vfsc' \
             || { echo "::error::$jar's KettleVFSImpl doesn't handle vfsc (CWBA-741)"; exit 1; }
 
@@ -253,6 +269,8 @@ jobs:
           # repository module tests with it, and patched-libraries publishes it under the same snapshot as the jar:
           # without it, each new kettle-core snapshot left the registry with no tests jar to resolve.
           cp "core/target/kettle-core-11.1.0.0-SNAPSHOT-tests.jar" "server-jars/kettle-core-tests.jar"
+          cp "engine-ext/api/target/pdi-engine-api-11.1.0.0-SNAPSHOT.jar" "server-jars/pdi-engine-api.jar"
+          cp "engine-ext/api/pom.xml" "server-jars/pdi-engine-api.pom"
           cp "engine/target/kettle-engine-11.1.0.0-SNAPSHOT.jar" "server-jars/kettle-engine.jar"
           cp "engine/pom.xml" "server-jars/kettle-engine.pom"
           cp "ui/target/kettle-ui-swt-11.1.0.0-SNAPSHOT.jar" "server-jars/kettle-ui-swt.jar"
