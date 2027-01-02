@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
+# Files under a path no upstream branch has that are upstream content all the same (moved unchanged): one per line,
+# then "#" and their upstream source. The source-headers check exempts them from both of its checks.
+# CWBA-885: moved unchanged from kettle-engine to kettle-core (pentaho-metadata, in the server's web application, needs them)
+core/src/main/java/org/pentaho/di/core/NotePadMeta.java                    # pentaho/pentaho-kettle master:engine/src/main/java/org/pentaho/di/core/NotePadMeta.java@a0e1ed445b
+core/src/main/java/org/pentaho/di/core/changed/ChangedFlag.java            # pentaho/pentaho-kettle master:engine/src/main/java/org/pentaho/di/core/changed/ChangedFlag.java@a0e1ed445b
+core/src/main/java/org/pentaho/di/core/changed/ChangedFlagInterface.java   # pentaho/pentaho-kettle master:engine/src/main/java/org/pentaho/di/core/changed/ChangedFlagInterface.java@a0e1ed445b
+core/src/main/java/org/pentaho/di/core/changed/PDIObserver.java            # pentaho/pentaho-kettle master:engine/src/main/java/org/pentaho/di/core/changed/PDIObserver.java@a0e1ed445b
