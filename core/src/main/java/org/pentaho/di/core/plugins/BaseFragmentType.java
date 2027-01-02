@@ -23,7 +23,9 @@ import java.util.Map;
 
 public abstract class BaseFragmentType extends BasePluginType {
 
-  BaseFragmentType( Class<? extends Annotation> pluginType, String id, String name, Class<? extends PluginTypeInterface> typeToTrack ) {
+  // protected, not package-private (CWBA-885): the step and job entry dialog fragment types are in kettle-engine, and on
+  // a server kettle-engine is in another class loader than kettle-core, where the same package is another one
+  protected BaseFragmentType( Class<? extends Annotation> pluginType, String id, String name, Class<? extends PluginTypeInterface> typeToTrack ) {
     super( pluginType, id, name );
     populateFolders( null );
     initListeners( this.getClass(), typeToTrack );
