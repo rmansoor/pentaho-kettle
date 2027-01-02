@@ -79,4 +79,37 @@ public class OverlayProperties extends Properties implements PropertyHandler {
   public String getName() {
     return name;
   }
+
+  private static final String[] IMAGE_EXTENSIONS = { ".png", ".svg", ".ico", ".icns", ".jpg", ".jpeg", ".gif" };
+
+  private static boolean isImagePath( String value ) {
+    String v = value.toLowerCase();
+    for ( String ext : IMAGE_EXTENSIONS ) {
+      if ( v.endsWith( ext ) ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Turns relative image paths into file URLs of the files next to the overlay (CWBA-1501). Values that are not image
+   * paths, are absolute or URLs, or name a classpath resource or a file relative to the working directory stay as they
+   * are. An image that is nowhere is removed, so the default image applies.
+   */
+  void resolveRelativeTo( File dir ) {
+    for ( String key : stringPropertyNames() ) {
+      String value = getProperty( key ).trim();
+      if ( !isImagePath( value ) || value.contains( ":" ) || new File( value ).isAbsolute() ) {
+        continue;
+      }
+      File inKit = new File( dir, value );
+      if ( inKit.isFile() ) {
+        setProperty( key, inKit.toPath().toUri().toString() );
+      } else if ( !new File( value ).isFile() && getClass().getClassLoader().getResource( value ) == null ) {
+        System.err.println( "Look-and-feel overlay: image not found, the default is used: " + key + "=" + value );
+        remove( key );
+      }
+    }
+  }
 }

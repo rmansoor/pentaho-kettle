@@ -45,9 +45,27 @@ public class OverlayPropertyHandler implements PropertyHandler {
     // check the -D switch... something like -Dorg.pentaho.di.laf.alt="somefile.properties"
     String altFile = Const.getEnvironmentVariable( "org.pentaho.di.laf.alt", null );
     if ( altFile != null ) {
-      return loadProps( altFile );
+      boolean loaded = loadProps( altFile );
+      resolveKitPaths( new File( altFile ) );
+      return loaded;
     }
     return false;
+  }
+
+  /**
+   * CWBA-1501: the overlay of a brand kit names its images relative to the overlay file, so the kit can be unzipped
+   * anywhere. Such a path becomes a file URL; an image that is in neither the kit nor the classpath is dropped so the
+   * default shows instead of a "missing image" picture.
+   */
+  private void resolveKitPaths( File overlayFile ) {
+    if ( propList.isEmpty() ) {
+      return;
+    }
+    if ( !overlayFile.isFile() ) {
+      System.err.println( "Look-and-feel overlay not found, the default look is used: " + overlayFile );
+      return;
+    }
+    propList.getFirst().resolveRelativeTo( overlayFile.getAbsoluteFile().getParentFile() );
   }
 
   private boolean initProps() {
