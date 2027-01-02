@@ -14,7 +14,9 @@
 
 package org.pentaho.di.i18n;
 
+import java.text.MessageFormat;
 import org.pentaho.di.laf.BasePropertyHandler;
+import org.pentaho.di.laf.PropertyHandler;
 
 /**
  * @author dhushon
@@ -52,6 +54,27 @@ public class LAFMessageHandler extends GlobalMessages {
   }
 
   /**
+   * CWBA-1501: the text a brand kit gives for a message key ({@code message.<key>=...} in the look-and-feel overlay),
+   * or null when the kit does not replace it. Parameters are filled in only when there are some, so a name with an
+   * apostrophe stays as typed.
+   */
+  private static String kitMessage( String key, Object... parameters ) {
+    return format( BasePropertyHandler.getProperty( "message." + key ), parameters );
+  }
+
+  public static String kitMessage( PropertyHandler handler, String key, Object... parameters ) {
+    return format( handler.getProperty( "message." + key ), parameters );
+  }
+
+  private static String format( String text, Object... parameters ) {
+    if ( text == null || text.trim().isEmpty() ) {
+      return null;
+    }
+    text = text.trim();
+    return parameters == null || parameters.length == 0 ? text : MessageFormat.format( text, parameters );
+  }
+
+  /**
    * replace the application packagename target with ours for proper resolution e.g. replace org.pentaho.di.* with
    * pointers to new package structure
    *
@@ -74,6 +97,10 @@ public class LAFMessageHandler extends GlobalMessages {
 
   @Override
   protected String calculateString( String packageName, String key, Object[] parameters, Class<?> resourceClass ) {
+    String kit = kitMessage( key, parameters );
+    if ( kit != null ) {
+      return kit;
+    }
     if ( replaceWith != null ) {
       final String[] pkgNames = new String[] { replacePackage( packageName ), replaceSysBundle };
       final String string = super.calculateString( pkgNames, key, parameters, resourceClass );
