@@ -585,14 +585,10 @@ public class PluginRegistry {
       registry.registerType( PluginRegistryPluginType.getInstance() );
       List<PluginInterface> plugins = registry.getPlugins( PluginRegistryPluginType.class );
       for ( PluginInterface extensionPlugin : plugins ) {
-        log.snap( Metrics.METRIC_PLUGIN_REGISTRY_REGISTER_EXTENSION_START, extensionPlugin.getName() );
-        PluginRegistryExtension extension = (PluginRegistryExtension) registry.loadClass( extensionPlugin );
-        extension.init( registry );
-        extensions.add( extension );
-        log.snap( Metrics.METRIC_PLUGIN_REGISTRY_REGISTER_EXTENSIONS_STOP, extensionPlugin.getName() );
+        registry.loadExtension( extensionPlugin );
       }
     } catch ( KettlePluginException e ) {
-      e.printStackTrace();
+      log.logError( "Unable to find the plugin registry extensions", e );
     }
     log.snap( Metrics.METRIC_PLUGIN_REGISTRY_REGISTER_EXTENSIONS_STOP );
 
@@ -618,6 +614,25 @@ public class PluginRegistry {
     //
     if ( !keepCache ) {
       JarFileCache.getInstance().clear();
+    }
+  }
+
+  /**
+   * Loads and initialises one registry extension. A failure is logged with the extension's class name and does not
+   * stop the extensions after it (CWDI-381).
+   */
+  private void loadExtension( PluginInterface extensionPlugin ) {
+    log.snap( Metrics.METRIC_PLUGIN_REGISTRY_REGISTER_EXTENSION_START, extensionPlugin.getName() );
+    try {
+      PluginRegistryExtension extension = (PluginRegistryExtension) loadClass( extensionPlugin );
+      extension.init( this );
+      extensions.add( extension );
+    } catch ( Exception | LinkageError e ) {
+      log.logError( "Unable to load plugin registry extension "
+        + extensionPlugin.getClassMap().get( PluginRegistryExtension.class )
+        + " (id " + extensionPlugin.getIds()[0] + "); the other extensions still load", e );
+    } finally {
+      log.snap( Metrics.METRIC_PLUGIN_REGISTRY_REGISTER_EXTENSIONS_STOP, extensionPlugin.getName() );
     }
   }
 
