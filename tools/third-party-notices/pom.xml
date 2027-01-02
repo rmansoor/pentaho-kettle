@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-FileCopyrightText: 2026 CrossWalk Data -->
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
+         xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.crosswalkdata.dataflow</groupId>
+  <artifactId>third-party-notices</artifactId>
+  <version>3.0.0-SNAPSHOT</version>
+  <packaging>jar</packaging>
+
+  <name>Dataflow third-party notices</name>
+  <description>
+    Build tool (CWDI-612). Reads every jar in an assembled client zip, works out each jar's licence (overrides file,
+    the jar's own pom, its parent poms in the local Maven repository, Bundle-License, LICENSE text), writes
+    THIRD-PARTY-NOTICES.txt and a licenses/ folder with every upstream LICENSE and NOTICE file into the zip, and
+    fails when a licence is not on the allow-list. No dependencies.
+  </description>
+
+  <parent>
+    <groupId>org.pentaho.di</groupId>
+    <artifactId>pdi</artifactId>
+    <version>3.0.0-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+</project>

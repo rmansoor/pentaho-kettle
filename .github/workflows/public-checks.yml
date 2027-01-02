@@ -7,7 +7,8 @@ name: public-checks
 
 on:
   pull_request:
-    branches: ['modular/**']
+    # feature/** too, so a PR stacked on another feature branch gets its own run
+    branches: ['modular/**', 'feature/**']
   push:
     branches: ['modular/**']
 
@@ -22,6 +23,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Nothing private in the tree
         run: python3 tools/check_public_tree.py .
+      - name: Unit tests of the build tools (test baseline checker)
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -37,3 +40,43 @@ jobs:
           cp -R licensing-api/src/test/resources/. /tmp/test/
           java -cp /tmp/api:/tmp/test:/tmp/cp/junit.jar:/tmp/cp/hamcrest.jar org.junit.runner.JUnitCore \
             com.crosswalkdata.dataflow.licensing.LicenseChecksTest
+
+  maven-build:
+    # CWDI-637: the full Maven build, then the unit-test baseline (tools/test-baseline.txt): the job fails on any
+    # failing test that is not listed there. GitHub Packages needs a token even for public packages, so the build reads
+    # the crosswalk-helix/helix-10.1-deps packages with the repository secret PACKAGES_READ_TOKEN (a read:packages token,
+    # added by the repository owner). It reaches Maven only through the GITHUB_TOKEN environment variable that
+    # .github/maven-settings-public.xml reads; it is never written to a file or printed. The job runs only when the
+    # repository variable PUBLIC_MAVEN_BUILD is 'true'.
+    if: ${{ vars.PUBLIC_MAVEN_BUILD == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Check that the package token is there
+        env:
+          GITHUB_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN }}
+        run: |
+          if [ -z "$GITHUB_TOKEN" ]; then
+            echo "::error::The repository secret PACKAGES_READ_TOKEN is not set, so Maven cannot read helix-10.1-deps."
+            exit 1
+          fi
+      - name: Build and run the unit tests
+        env:
+          GITHUB_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN }}
+        # test failures are judged by the baseline check below, so they don't stop the build here; the SWT and Swing
+        # tests need a display, which xvfb provides on the runner
+        run: xvfb-run -a mvn -B -fae -s .github/maven-settings-public.xml package -Dmaven.test.failure.ignore=true
+      - name: Failing tests must be in the baseline
+        if: ${{ !cancelled() }}
+        run: python3 tools/check_test_baseline.py .
+      - name: Unit tests of the build tools
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
