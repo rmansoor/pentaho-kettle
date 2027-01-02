@@ -62,6 +62,10 @@ connection type, and fill in:
 **Test** connects to the bucket or container and checks that it can be read. Errors name the problem but never
 show a secret.
 
+A PDI that is already running (Carte, a Tray worker) finds a connection saved after it started without a restart.
+A name it can't find is looked for again after 10 seconds. A change to a connection it has already used needs a
+restart, as for PDI's other VFS connections.
+
 | Storage | Sign-in methods | Notes |
 |---|---|---|
 | Amazon S3 | Access key and secret key (optional session token); default credentials (IAM role or environment) | For MinIO and other S3-compatible stores, set **Endpoint** and choose **Path-style addresses: true**. |
