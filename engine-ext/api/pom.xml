@@ -69,6 +69,10 @@
           <instructions>
             <Bundle-SymbolicName>${project.artifactId}</Bundle-SymbolicName>
             <Export-Package>org.pentaho.di.engine.api.*,org.pentaho.di.engine.model</Export-Package>
+            <!-- CWBA-885: EnginePluginType and EnginePlugin live in kettle-core's packages; only this module's own
+                 classes of those packages go in the jar (bnd merged in all of kettle-core's, a second, stale copy of
+                 PluginRegistry and the rest next to kettle-core in a server's WEB-INF/lib) -->
+            <Private-Package>org.pentaho.di.core.plugins;-split-package:=first,org.pentaho.di.core.annotations;-split-package:=first</Private-Package>
           </instructions>
         </configuration>
       </plugin>
