@@ -31,7 +31,6 @@ import org.pentaho.di.core.exception.KettleException;
 import org.pentaho.di.core.variables.VariableSpace;
 import org.pentaho.di.core.vfs.KettleVFS;
 import org.pentaho.di.ui.spoon.Spoon;
-import org.pentaho.hadoop.shim.api.cluster.NamedCluster;
 import org.pentaho.vfs.ui.CustomVfsUiPanel;
 import org.pentaho.vfs.ui.VfsFileChooserDialog;
 import org.slf4j.Logger;
@@ -173,24 +172,24 @@ public class VfsFileChooserHelper {
     return false;
   }
 
-  public void setNamedCluster( NamedCluster namedCluster ) {
+  public void setNamedCluster( String namedClusterName ) {
     VfsFileChooserDialog dialog = Spoon.getInstance().getVfsFileChooserDialog( null, null );
     for ( CustomVfsUiPanel currentPanel : dialog.getCustomVfsUiPanels() ) {
       if ( currentPanel != null ) {
         try {
           Method setNamedCluster = currentPanel.getClass().getMethod( "setNamedCluster", new Class[] { String.class } );
-          setNamedCluster.invoke( currentPanel, namedCluster.getName() );
+          setNamedCluster.invoke( currentPanel, namedClusterName );
         } catch ( NoSuchMethodException e ) {
           if ( logger.isDebugEnabled() ) {
-            logger.debug( "Couldn't set named cluster " + namedCluster.getName() + " on " + currentPanel + " because it doesn't have setNamedCluster method.", e );
+            logger.debug( "Couldn't set named cluster " + namedClusterName + " on " + currentPanel + " because it doesn't have setNamedCluster method.", e );
           }
         } catch ( InvocationTargetException e ) {
           if ( logger.isDebugEnabled() ) {
-            logger.debug( "Couldn't set named cluster " + namedCluster.getName() + " on " + currentPanel + " because of exception.", e.getCause() );
+            logger.debug( "Couldn't set named cluster " + namedClusterName + " on " + currentPanel + " because of exception.", e.getCause() );
           }
         } catch ( IllegalAccessException e ) {
           if ( logger.isDebugEnabled() ) {
-            logger.debug( "Couldn't set named cluster " + namedCluster.getName() + " on " + currentPanel + " because setNamedCluster method isn't accessible.", e );
+            logger.debug( "Couldn't set named cluster " + namedClusterName + " on " + currentPanel + " because setNamedCluster method isn't accessible.", e );
           }
         }
       }

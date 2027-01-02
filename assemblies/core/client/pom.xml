@@ -14,14 +14,13 @@
   </parent>
 
   <properties>
-    <pentaho-launcher.version>2.0.0-SNAPSHOT</pentaho-launcher.version>
-    <oss-licenses.version>2.0.0-SNAPSHOT</oss-licenses.version>
-    <pentaho-karaf.version>2.0.0-SNAPSHOT</pentaho-karaf.version>
+    <pentaho-launcher.version>${local-jdk21.version}</pentaho-launcher.version>
+    <exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
+    <third-party-overrides.path>../../third-party-licence-overrides.properties</third-party-overrides.path>
 
     <!-- swt -->
     <org.eclipse.swt.gtk.linux.x86.version>3.108.0</org.eclipse.swt.gtk.linux.x86.version>
     <org.eclipse.swt.gtk.linux.x86_64.version>3.124.100</org.eclipse.swt.gtk.linux.x86_64.version>
-    <org.eclipse.swt.win32.win32.x86.version>4.6</org.eclipse.swt.win32.win32.x86.version>
     <org.eclipse.swt.win32.win32.x86_64.version>3.124.100</org.eclipse.swt.win32.win32.x86_64.version>
     <org.eclipse.swt.cocoa.macosx.x86_64.version>3.124.100</org.eclipse.swt.cocoa.macosx.x86_64.version>
     <!-- Apple Silicon; matches jface in lib/ -->
@@ -29,6 +28,13 @@
   </properties>
 
   <dependencies>
+    <dependency>
+      <!-- build tool only (CWDI-612): not packaged, the assembly lists what it includes -->
+      <groupId>com.crosswalkdata.dataflow</groupId>
+      <artifactId>third-party-notices</artifactId>
+      <version>${project.version}</version>
+      <scope>provided</scope>
+    </dependency>
     <dependency>
       <groupId>pentaho</groupId>
       <artifactId>pentaho-application-launcher</artifactId>
@@ -39,12 +45,6 @@
           <artifactId>*</artifactId>
         </exclusion>
       </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>pentaho</groupId>
-      <artifactId>oss-licenses</artifactId>
-      <version>${oss-licenses.version}</version>
-      <type>zip</type>
     </dependency>
     <!-- swt -->
     <dependency>
@@ -68,11 +68,6 @@
           <artifactId>*</artifactId>
         </exclusion>
       </exclusions>
-    </dependency>
-    <dependency>
-      <groupId>org.eclipse.swt</groupId>
-      <artifactId>org.eclipse.swt.win32.win32.x86</artifactId>
-      <version>${org.eclipse.swt.win32.win32.x86.version}</version>
     </dependency>
     <dependency>
       <groupId>org.eclipse.platform</groupId>
@@ -204,104 +199,36 @@
               </execution>
             </executions>
           </plugin>
+          <plugin>
+            <!-- CWDI-612: third-party notices from the jars in the zip, and the licence allow-list check -->
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <version>${exec-maven-plugin.version}</version>
+            <executions>
+              <execution>
+                <id>third-party-notices</id>
+                <phase>package</phase>
+                <goals>
+                  <goal>java</goal>
+                </goals>
+                <configuration>
+                  <mainClass>com.crosswalkdata.dataflow.notices.ThirdPartyNotices</mainClass>
+                  <classpathScope>compile</classpathScope>
+                  <arguments>
+                    <argument>${project.build.directory}/${project.build.finalName}.zip</argument>
+                    <argument>--repo</argument>
+                    <argument>${settings.localRepository}</argument>
+                    <argument>--overrides</argument>
+                    <argument>${project.basedir}/${third-party-overrides.path}</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
         </plugins>
       </build>
     </profile>
 
-    <profile>
-      <id>osgi</id>
-      <activation>
-        <property>
-          <name>osgi</name>
-        </property>
-      </activation>
-      <dependencies>
-        <!-- PDI Assemblies -->
-        <dependency>
-          <groupId>org.pentaho.di</groupId>
-          <artifactId>pdi-core-static</artifactId>
-          <version>${project.version}</version>
-          <classifier>osgi</classifier>
-          <type>zip</type>
-          <exclusions>
-            <exclusion>
-              <groupId>*</groupId>
-              <artifactId>*</artifactId>
-            </exclusion>
-          </exclusions>
-        </dependency>
-        <dependency>
-          <groupId>org.pentaho.di</groupId>
-          <artifactId>pdi-core-libs</artifactId>
-          <version>${project.version}</version>
-          <classifier>osgi</classifier>
-          <type>zip</type>
-          <exclusions>
-            <exclusion>
-              <groupId>*</groupId>
-              <artifactId>*</artifactId>
-            </exclusion>
-          </exclusions>
-        </dependency>
-        <dependency>
-          <groupId>org.hitachivantara.karaf.assemblies</groupId>
-          <artifactId>client</artifactId>
-          <version>${pentaho-karaf.version}</version>
-          <type>zip</type>
-          <exclusions>
-            <exclusion>
-              <groupId>*</groupId>
-              <artifactId>*</artifactId>
-            </exclusion>
-          </exclusions>
-        </dependency>
-      </dependencies>
-      <build>
-        <plugins>
-          <plugin>
-            <artifactId>maven-dependency-plugin</artifactId>
-            <executions>
-              <execution>
-                <id>add-karaf</id>
-                <phase>generate-resources</phase>
-                <goals>
-                  <goal>unpack</goal>
-                </goals>
-                <configuration>
-                  <artifactItems>
-                    <artifactItem>
-                      <groupId>org.hitachivantara.karaf.assemblies</groupId>
-                      <artifactId>client</artifactId>
-                      <type>zip</type>
-                    </artifactItem>
-                  </artifactItems>
-                  <outputDirectory>${assembly.dir}/system/karaf</outputDirectory>
-                  <excludes>**/etc-pan/*.cfg,**/etc-kitchen/*.cfg,**/etc-scale/*.cfg,system/org/pentaho/hadoop/shims/</excludes>
-                </configuration>
-              </execution>
-            </executions>
-          </plugin>
-          <plugin>
-            <artifactId>maven-assembly-plugin</artifactId>
-            <executions>
-              <execution>
-                <id>assembly_package</id>
-                <phase>package</phase>
-                <goals>
-                  <goal>single</goal>
-                </goals>
-                <configuration>
-                  <descriptors>
-                    <descriptor>${basedir}/src/assemblies/assembly-osgi.xml</descriptor>
-                  </descriptors>
-                  <appendAssemblyId>true</appendAssemblyId>
-                </configuration>
-              </execution>
-            </executions>
-          </plugin>
-        </plugins>
-      </build>
-    </profile>
 
   </profiles>
 </project>
