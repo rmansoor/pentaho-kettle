@@ -50,6 +50,8 @@ final class MemoryGuard {
   static final String SHARE_CODE = "memory_share";
   static final String PERCENT_SETTING = "TRAY_MEMORY_GUARD_PERCENT";
   static final String LIMIT_VARIABLE = "TRAY_MEMORY_LIMIT_MB";
+  /** What Tray learned the run needs, in MB (CWDI-454): admitted and counted by it, but never stopped for it. */
+  static final String NEED_VARIABLE = "TRAY_MEMORY_NEED_MB";
   static final int DEFAULT_PERCENT = 85;
   /**
    * 1 s since CWDI-450: in a soak of fast-growing sorts it kept the heap at 73-85% where 2 s reached 86-94%, for about
@@ -65,10 +67,21 @@ final class MemoryGuard {
   static final long PAUSE_MS = 10_000;
 
   /** A run the guard may stop. */
-  record Candidate( Object run, String trayJobId, Instant began, long estimateBytes, long limitBytes, long logBytes ) {
+  record Candidate( Object run, String trayJobId, Instant began, long estimateBytes, long limitBytes, long logBytes,
+                    long needBytes ) {
+    /** A run without a learned need (CWDI-454). */
+    Candidate( Object run, String trayJobId, Instant began, long estimateBytes, long limitBytes, long logBytes ) {
+      this( run, trayJobId, began, estimateBytes, limitBytes, logBytes, 0 );
+    }
+
     /** A run whose logging memory isn't known separately (CWDI-647): all of its estimate is rows. */
     Candidate( Object run, String trayJobId, Instant began, long estimateBytes, long limitBytes ) {
       this( run, trayJobId, began, estimateBytes, limitBytes, 0 );
+    }
+
+    /** What the run is counted at in the budget while it goes, before what it holds: its limit, need or share. */
+    long counted( long shareBytes ) {
+      return limitOr( limitBytes, limitOr( needBytes, shareBytes ) );
     }
 
     long overBy() {
@@ -134,8 +147,8 @@ final class MemoryGuard {
     try {
       long budget = Runtime.getRuntime().maxMemory() / 100 * guard;
       long share = budget / Math.max( 1, slots );
-      boolean limitless = run.memoryLimitMb <= 0 && defaultLimitBytes <= 0;
-      long need = run.memoryLimitMb > 0 ? (long) run.memoryLimitMb << 20 : limitOr( defaultLimitBytes, share );
+      boolean limitless = sizeUnknown( run, defaultLimitBytes );
+      long need = need( run, defaultLimitBytes, share );
       long now = System.currentTimeMillis();
       List<Candidate> going = candidates( t, j );
       java.util.Set<String> ended = ended( t, j );
@@ -182,6 +195,25 @@ final class MemoryGuard {
   static final long RAMP_MS = 3_000;
   private static volatile long rampMs = RAMP_MS;
   private static volatile long periodMs = PERIOD_MS;
+  /**
+   * What a new run is admitted by: its own limit, else the worker's default limit, else the need Tray learned from its
+   * pipeline's earlier runs (CWDI-454), else its share.
+   */
+  static long need( TrayRunRequest run, long defaultLimitBytes, long shareBytes ) {
+    if ( run.memoryLimitMb > 0 ) {
+      return (long) run.memoryLimitMb << 20;
+    }
+    if ( defaultLimitBytes > 0 ) {
+      return defaultLimitBytes;
+    }
+    return run.memoryNeedMb > 0 ? (long) run.memoryNeedMb << 20 : shareBytes;
+  }
+
+  /** Whether nothing says how big the run gets: no limit and no learned need (CWDI-453, CWDI-454). */
+  static boolean sizeUnknown( TrayRunRequest run, long defaultLimitBytes ) {
+    return run.memoryLimitMb <= 0 && defaultLimitBytes <= 0 && run.memoryNeedMb <= 0;
+  }
+
   /** When runs without a limit were taken, within the ramp (CWDI-453). */
   private static final java.util.ArrayDeque<Long> RAMP_STARTS = new java.util.ArrayDeque<>();
 
@@ -245,7 +277,7 @@ final class MemoryGuard {
     long used = unwindingBytes;
     for ( Candidate c : going ) {
       ids.add( c.trayJobId() );
-      used += Math.max( limitOr( c.limitBytes(), shareBytes ), c.estimateBytes() );
+      used += Math.max( c.counted( shareBytes ), c.estimateBytes() );
     }
     RESERVED.entrySet().removeIf( e -> ids.contains( e.getKey() ) || nowMs - e.getValue()[ 1 ] >= RESERVATION_MS );
     for ( long[] r : RESERVED.values() ) {
@@ -416,7 +448,9 @@ final class MemoryGuard {
       .forEach( c -> over.add( overLimit( c ) ) );
     if ( shareBytes > 0 && heapPercent >= guardPercent ) {
       int left = runs.size() - over.size();
-      List<Candidate> overShare = runs.stream().filter( c -> c.limitBytes() <= 0 && c.estimateBytes() > shareBytes )
+      // CWDI-454: a run with a learned need goes over its share only once it holds more than that need
+      List<Candidate> overShare = runs.stream()
+        .filter( c -> c.limitBytes() <= 0 && c.estimateBytes() > Math.max( shareBytes, c.needBytes() ) )
         .sorted( Comparator.comparingLong( Candidate::estimateBytes ).thenComparing( Candidate::began,
           Comparator.nullsFirst( Comparator.naturalOrder() ) ).reversed() ).toList();
       for ( Candidate c : overShare ) {
@@ -439,9 +473,11 @@ final class MemoryGuard {
   }
 
   private static Decision overShare( Candidate c, int heapPercent, long shareBytes ) {
+    String more = c.needBytes() > shareBytes ? "more than the " + size( c.needBytes() ) + " its earlier runs needed"
+      : "more than its share of " + size( shareBytes );
     return new Decision( c, "The run was stopped: the worker was nearly out of memory (" + heapPercent
       + "% full after garbage collection) and this run, which has no memory limit, held about "
-      + size( c.estimateBytes() ) + ", more than its share of " + size( shareBytes ) + ". Set a memory limit on the "
+      + size( c.estimateBytes() ) + ", " + more + ". Set a memory limit on the "
       + "pipeline, or run it when the worker is less busy.", SHARE_CODE );
   }
 
@@ -645,6 +681,7 @@ final class MemoryGuard {
   static void look( LogChannelInterface log, int guardPercent, TransformationMap transformations, JobMap jobs ) {
     try {
       List<Candidate> runs = candidates( transformations, jobs );
+      notePeaks( runs ); // CWDI-454
       int heap = heapFigure.getAsInt();
       long now = System.currentTimeMillis();
       if ( releaseFirst( runs, heap, guardPercent, now, lastRelease ) ) {
@@ -705,14 +742,37 @@ final class MemoryGuard {
     for ( Trans t : trans ) {
       long log = MemoryEstimate.logBytes( t.getLogChannelId(), lines );
       out.add( new Candidate( t, t.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE ), instant( t.getCurrentDate() ),
-        MemoryEstimate.of( t ) + log, limitOr( limitBytes( t.getVariable( LIMIT_VARIABLE ) ), defaultLimitBytes ), log ) );
+        MemoryEstimate.of( t ) + log, limitOr( limitBytes( t.getVariable( LIMIT_VARIABLE ) ), defaultLimitBytes ), log,
+        limitBytes( t.getVariable( NEED_VARIABLE ) ) ) );
     }
     for ( Job j : going ) {
       long log = MemoryEstimate.logBytes( j, lines );
       out.add( new Candidate( j, j.getVariable( CarteRunSource.TRAY_JOB_ID_VARIABLE ), instant( j.getCurrentDate() ),
-        MemoryEstimate.of( j ) + log, limitOr( limitBytes( j.getVariable( LIMIT_VARIABLE ) ), defaultLimitBytes ), log ) );
+        MemoryEstimate.of( j ) + log, limitOr( limitBytes( j.getVariable( LIMIT_VARIABLE ) ), defaultLimitBytes ), log,
+        limitBytes( j.getVariable( NEED_VARIABLE ) ) ) );
     }
     return out;
+  }
+
+  /** Each run's peak so far: run Carte holds → [when it began (ms), the most it held]. */
+  private static final Map<Object, long[]> PEAKS = Collections.synchronizedMap( new WeakHashMap<>() );
+
+  /** Keeps the most each run was seen to hold (CWDI-454); Tray learns from it what the pipeline needs. */
+  static void notePeaks( List<Candidate> runs ) {
+    for ( Candidate c : runs ) {
+      long began = c.began() == null ? Long.MIN_VALUE : c.began().toEpochMilli();
+      PEAKS.merge( c.run(), new long[] { began, c.estimateBytes() },
+        ( old, now ) -> old[ 0 ] != now[ 0 ] ? now : new long[] { began, Math.max( old[ 1 ], now[ 1 ] ) } );
+    }
+  }
+
+  /** The most the guard saw the run hold since it began; -1 when it never looked at this run. */
+  static long peak( Object run, Instant began ) {
+    long[] p = run == null ? null : PEAKS.get( run );
+    if ( p == null || p[ 0 ] != ( began == null ? Long.MIN_VALUE : began.toEpochMilli() ) ) {
+      return -1;
+    }
+    return p[ 1 ];
   }
 
   /** The Tray jobs whose runs are in Carte's maps and have finished (CWDI-529). */

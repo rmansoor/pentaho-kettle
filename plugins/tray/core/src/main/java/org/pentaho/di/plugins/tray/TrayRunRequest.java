@@ -41,6 +41,8 @@ public final class TrayRunRequest {
   final String serverUrl;
   /** The run's own memory limit in MB, from Tray (CWDI-444); 0 for none. */
   int memoryLimitMb;
+  /** What Tray learned the run needs in MB (CWDI-454); 0 for none. Admitted by it, never stopped for it. */
+  int memoryNeedMb;
   /** Tray keeps the run's log and wants its lines as they are logged (CWDI-651). */
   boolean keepLog;
 
@@ -98,6 +100,13 @@ public final class TrayRunRequest {
         throw new IllegalArgumentException( "memoryLimitMb must be a whole number of MB from 0" );
       }
       r.memoryLimitMb = limit.asInt();
+    }
+    JsonNode need = body.get( "memoryNeedMb" );
+    if ( need != null && !need.isNull() ) {
+      if ( !need.isIntegralNumber() || !need.canConvertToInt() || need.asInt() < 0 ) {
+        throw new IllegalArgumentException( "memoryNeedMb must be a whole number of MB from 0" );
+      }
+      r.memoryNeedMb = need.asInt();
     }
     r.keepLog = body.path( "keepLog" ).asBoolean( false );
     return r;

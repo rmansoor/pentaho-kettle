@@ -552,4 +552,87 @@ public class MemoryGuardTest {
     assertTrue( seen[ 1 ] > 0 && seen[ 2 ] > 0 && seen[ 3 ] > 0 );
     assertEquals( 2.0, sum / 10_000, 0.05 );
   }
+
+  // ---- CWDI-454: a need Tray learned from the pipeline's earlier runs.
+
+  private static MemoryGuard.Candidate needing( String id, long estimateMb, long needMb ) {
+    return new MemoryGuard.Candidate( new Object(), id, EARLY, estimateMb * MB, 0, 0, needMb * MB );
+  }
+
+  @Test
+  public void theRunRequestCarriesTheNeed() throws Exception {
+    com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+    String base = "{\"trayJobId\":\"11111111-1111-1111-1111-111111111111\",\"kind\":\"trans\","
+      + "\"source\":{\"type\":\"file\",\"path\":\"/etl/a.ktr\"}";
+    assertEquals( 0, TrayRunRequest.parse( json.readTree( base + "}" ) ).memoryNeedMb );
+    assertEquals( 150, TrayRunRequest.parse( json.readTree( base + ",\"memoryNeedMb\":150}" ) ).memoryNeedMb );
+    try {
+      TrayRunRequest.parse( json.readTree( base + ",\"memoryNeedMb\":1.5}" ) );
+      throw new AssertionError( "a need that isn't a whole number is refused" );
+    } catch ( IllegalArgumentException e ) {
+      assertTrue( e.getMessage().contains( "memoryNeedMb" ) );
+    }
+  }
+
+  @Test
+  public void aRunIsAdmittedByItsLimitElseItsNeedElseItsShare() throws Exception {
+    TrayRunRequest r = TrayRunRequest.parse( new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+      "{\"trayJobId\":\"11111111-1111-1111-1111-111111111111\",\"kind\":\"trans\","
+        + "\"source\":{\"type\":\"file\",\"path\":\"/etl/a.ktr\"}}" ) );
+    assertEquals( "no limit, no need: its share", SHARE, MemoryGuard.need( r, 0, SHARE ) );
+    assertTrue( MemoryGuard.sizeUnknown( r, 0 ) );
+    r.memoryNeedMb = 40;
+    assertEquals( "its learned need, below its share", 40 * MB, MemoryGuard.need( r, 0, SHARE ) );
+    assertFalse( "its size is known: not held back by the ramp", MemoryGuard.sizeUnknown( r, 0 ) );
+    r.memoryNeedMb = 300;
+    assertEquals( "or above it", 300 * MB, MemoryGuard.need( r, 0, SHARE ) );
+    assertEquals( "the worker's default limit wins", 200 * MB, MemoryGuard.need( r, 200 * MB, SHARE ) );
+    r.memoryLimitMb = 100;
+    assertEquals( "and its own limit before that", 100 * MB, MemoryGuard.need( r, 200 * MB, SHARE ) );
+  }
+
+  @Test
+  public void aRunGoingCountsAtItsNeedInsteadOfItsShare() {
+    MemoryGuard.resetReservations();
+    // 5 light runs that need 40 MB each: 200 MB, where at their share they would count 545 MB
+    List<MemoryGuard.Candidate> light = new ArrayList<>();
+    for ( int i = 0; i < 5; i++ ) {
+      light.add( needing( "l" + i, 10, 40 ) );
+    }
+    assertNull( "200 + 150 fits", MemoryGuard.admit( "x", 150 * MB, light, BUDGET, SHARE, 0 ) );
+    MemoryGuard.resetReservations();
+    // a run holding more than its need counts at what it holds
+    List<MemoryGuard.Candidate> grown = List.of( needing( "g", 500, 40 ) );
+    assertNotNull( "500 + 160 doesn't", MemoryGuard.admit( "y", 160 * MB, grown, BUDGET, SHARE, 0 ) );
+    MemoryGuard.resetReservations();
+  }
+
+  @Test
+  public void aRunWithANeedIsStoppedForItsShareOnlyOverItsNeed() {
+    // heap at the guard; both hold more than their share (109 MB), but the first learned it needs 300 MB
+    MemoryGuard.Candidate heavy = needing( "heavy", 250, 300 );
+    MemoryGuard.Candidate other = needing( "other", 200, 0 );
+    List<MemoryGuard.Decision> d = MemoryGuard.decide( List.of( heavy, other ), 90, 85, SHARE, false );
+    assertEquals( 1, d.size() );
+    assertSame( other, d.get( 0 ).run() );
+    MemoryGuard.Candidate grew = needing( "grew", 350, 300 );
+    d = MemoryGuard.decide( List.of( grew, other ), 90, 85, SHARE, false );
+    assertEquals( "one stop: the last run going is never stopped for its share", 1, d.size() );
+    assertSame( grew, d.get( 0 ).run() );
+    assertTrue( d.get( 0 ).message(), d.get( 0 ).message().contains( "more than the 300 MB its earlier runs needed" ) );
+    assertEquals( "a need is never a limit", Long.MIN_VALUE, grew.overBy() );
+  }
+
+  @Test
+  public void theGuardKeepsEachRunsPeak() {
+    Object run = new Object();
+    Instant began = Instant.parse( "2026-12-22T10:00:00Z" );
+    MemoryGuard.Candidate c = new MemoryGuard.Candidate( run, "p", began, 10 * MB, 0 );
+    MemoryGuard.notePeaks( List.of( c ) );
+    MemoryGuard.notePeaks( List.of( new MemoryGuard.Candidate( run, "p", began, 90 * MB, 0 ) ) );
+    MemoryGuard.notePeaks( List.of( new MemoryGuard.Candidate( run, "p", began, 30 * MB, 0 ) ) );
+    assertEquals( 90 * MB, MemoryGuard.peak( run, began ) );
+    assertEquals( "started again: the earlier run's peak isn't its", -1, MemoryGuard.peak( run, began.plusSeconds( 60 ) ) );
+    assertEquals( -1, MemoryGuard.peak( new Object(), began ) );
+  }
 }
