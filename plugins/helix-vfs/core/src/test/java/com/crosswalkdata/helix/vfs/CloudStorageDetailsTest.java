@@ -61,7 +61,12 @@ public class CloudStorageDetailsTest {
     assertFalse( d.hasEarlierSecrets() );
     assertEquals( SECRET, d.getSecretKey() );
     assertEquals( "token-value-1234", d.getSessionToken() );
-    assertThrows( IllegalArgumentException.class, () -> d.secretsMap( Map.of( "password", "x" ) ) );
+    assertThrows( IllegalArgumentException.class, () -> d.secretsMap( Map.of( "apiToken", "x" ) ) );
+    // CWBA-1046: SMB's password has its own encrypted field
+    d.secretsMap( Map.of( "password", "share-password-1234" ) );
+    assertEquals( "share-password-1234", d.getPassword() );
+    assertNull( d.getSecretKey() );
+    assertEquals( Map.of( "password", "share-password-1234" ), d.secretsMap() );
   }
 
   @Test

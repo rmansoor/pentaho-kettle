@@ -94,7 +94,7 @@ public class CloudStorageComposite implements VFSDetailsComposite {
       wType.select( selected );
     }
 
-    Label container = label( parent, "Bucket or container", wType );
+    Label container = label( parent, "Bucket, container or share", wType );
     wContainer = new Text( parent, SWT.SINGLE | SWT.BORDER );
     wContainer.setText( Const.NVL( details.getContainer(), "" ) );
     place( wContainer, container );
@@ -148,7 +148,27 @@ public class CloudStorageComposite implements VFSDetailsComposite {
     "sharedKey", "Account key",
     "sas", "SAS token",
     "servicePrincipal", "Service principal (Microsoft Entra ID)",
-    "serviceAccount", "Service account key" );
+    "serviceAccount", "Service account key",
+    "password", "User name and password (NTLM)" );
+
+  /**
+   * Choices of a setting that the provider checks but doesn't list (vfs 0.2.0), offered as a list: SMB's encryption
+   * (CWBA-1046).
+   */
+  static final Map<String, List<String>> LISTED_HERE = Map.of( "smb.encryption", List.of( "when available", "required" ) );
+
+  /** CWBA-1046: what a Samba share needs, shown under an SMB connection's fields (vfs-smb README). */
+  static final String SAMBA_NOTE = "On a Samba server, set follow symlinks = no and wide links = no on the share. Samba "
+    + "follows a symbolic link on the server itself and shows every client the file it leads to, so no client can tell a "
+    + "link from a file: without these settings a link in the share can lead outside this connection's folder. Windows "
+    + "shares need no setting; links there are checked.";
+
+  static final String SHARE_TIP = "The share: \\\\server\\share or //server/share. Folders in it go in the next field.";
+
+  static List<String> choicesOf( VfsProvider p, VfsField f ) {
+    return f.type() == VfsField.Type.BOOLEAN ? List.of( "true", "false" )
+      : !f.choices().isEmpty() ? f.choices() : LISTED_HERE.getOrDefault( p.type() + "." + f.name(), List.of() );
+  }
 
   static String authLabel( String method ) {
     return AUTH_LABELS.getOrDefault( method, method );
@@ -156,6 +176,7 @@ public class CloudStorageComposite implements VFSDetailsComposite {
 
   private void rebuild() {
     VfsProvider p = provider();
+    wContainer.setToolTipText( p != null && StorageTypes.SMB.equals( p.type() ) ? SHARE_TIP : null );
     wAuth.removeAll();
     if ( p != null ) {
       for ( String m : p.authMethods() ) {
@@ -186,10 +207,11 @@ public class CloudStorageComposite implements VFSDetailsComposite {
         Label l = label( wFields, f.label() + ( f.required() ? " *" : "" ), above );
         String value = f.secret() ? secrets.get( f.name() ) : settings.get( f.name() );
         Control c;
-        if ( f.type() == VfsField.Type.CHOICE || f.type() == VfsField.Type.BOOLEAN ) {
+        List<String> choices = choicesOf( p, f );
+        if ( f.type() == VfsField.Type.CHOICE || !choices.isEmpty() ) {
           CCombo combo = new CCombo( wFields, SWT.BORDER | SWT.READ_ONLY );
           combo.add( "" );
-          for ( String choice : f.type() == VfsField.Type.BOOLEAN ? List.of( "true", "false" ) : f.choices() ) {
+          for ( String choice : choices ) {
             combo.add( choice );
           }
           combo.setText( Const.NVL( value, Const.NVL( f.defaultValue(), "" ) ) );
@@ -222,6 +244,17 @@ public class CloudStorageComposite implements VFSDetailsComposite {
         hd.width = WIDTH;
         hint.setLayoutData( hd );
         look( hint );
+        above = hint;
+      }
+      if ( StorageTypes.SMB.equals( p.type() ) ) {
+        Label note = new Label( wFields, SWT.LEFT | SWT.WRAP );
+        note.setText( SAMBA_NOTE );
+        FormData nd = new FormData();
+        nd.left = new FormAttachment( 0, 0 );
+        nd.top = above == null ? new FormAttachment( 0, Const.MARGIN ) : new FormAttachment( above, Const.MARGIN * 2 );
+        nd.width = WIDTH;
+        note.setLayoutData( nd );
+        look( note );
       }
     }
     wFields.layout( true, true );

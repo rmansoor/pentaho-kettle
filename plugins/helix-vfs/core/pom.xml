@@ -47,6 +47,13 @@
       <artifactId>vfs-gcs</artifactId>
       <version>${helix-vfs-lib.version}</version>
     </dependency>
+    <dependency>
+      <!-- CWBA-1046: Windows and Samba shares. Bouncy Castle (1.79 or later) is PDI's own, in lib/ (bcprov-jdk15to18,
+           which the engine brings): vfs-smb declares it provided, so no second copy comes into the plugin's lib/. -->
+      <groupId>io.github.rmansoor.vfs</groupId>
+      <artifactId>vfs-smb</artifactId>
+      <version>${helix-vfs-lib.version}</version>
+    </dependency>
 
     <!-- CWBA-741: a worker run reaches the server's VFS connections through its run grant; only the grants
          package is used, so the manifest and connector parts' own libraries stay out -->
