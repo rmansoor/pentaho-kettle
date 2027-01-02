@@ -16,7 +16,7 @@
   <parent>
     <groupId>org.pentaho</groupId>
     <artifactId>pentaho-ce-jar-parent-pom</artifactId>
-    <version>10.1.0.0-SNAPSHOT</version>
+    <version>10.1.0.0-helix1</version>
   </parent>
 
   <scm>
@@ -627,6 +627,25 @@
         <artifactId>maven-enforcer-plugin</artifactId>
         <version>3.5.0</version>
         <executions>
+          <execution>
+            <!-- CWDI-605: a release build (a project version without -SNAPSHOT) must not have a SNAPSHOT parent or a SNAPSHOT
+                 dependency, so it can be reproduced. It does nothing while the project version is a SNAPSHOT. The rule
+                 resolves dependencies, so it runs at verify, when the modules it depends on are built. -->
+            <id>no-snapshots-in-a-release</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <requireReleaseDeps>
+                  <onlyWhenRelease>true</onlyWhenRelease>
+                  <failWhenParentIsSnapshot>true</failWhenParentIsSnapshot>
+                  <message>A release build must not depend on a SNAPSHOT (CWDI-605): publish a release of it through helix-10.1-deps and point the build at it.</message>
+                </requireReleaseDeps>
+              </rules>
+            </configuration>
+          </execution>
           <execution>
             <id>require-java-17</id>
             <goals>
