@@ -52,7 +52,7 @@ public class HelixVfsLifecyclePlugin implements KettleLifecycleListener {
     try {
       // the metastore's connections on a desktop, the server's as the acting user inside a Helix server
       dfsm.addProvider( VfsUris.SCHEME, new VfscFileProvider( resolver ) );
-      LOG.info( "Cloud storage (VFS): vfsc:// mounted ({})", StorageTypes.OFFERED );
+      LOG.info( "Cloud storage (VFS): vfsc:// mounted ({})", StorageTypes.all().stream().map( io.github.rmansoor.vfs.VfsProvider::type ).toList() );
     } catch ( FileSystemException e ) {
       throw new LifecycleException( "Cloud storage (VFS): vfsc:// could not be mounted: " + e.getMessage(), e, false );
     }

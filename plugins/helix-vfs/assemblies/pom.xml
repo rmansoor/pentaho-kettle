@@ -11,6 +11,10 @@
   <artifactId>helix-vfs-plugin</artifactId>
   <packaging>pom</packaging>
   <name>Helix cloud storage (VFS) connections: plugin zip</name>
+  <properties>
+    <!-- SMB's Bouncy Castle is PDI's own unless bundle-bouncycastle is on (below) -->
+    <helixvfs.bouncycastle.exclude>org.bouncycastle:*</helixvfs.bouncycastle.exclude>
+  </properties>
 
   <dependencies>
     <dependency>
@@ -19,6 +23,28 @@
       <version>${project.version}</version>
     </dependency>
   </dependencies>
+  <profiles>
+    <!-- CWBA-1046: SMB signs in with NTLM, which needs Bouncy Castle 1.79 or later. PDI 11.1 has it in lib/
+         (bcprov-jdk15to18 1.85.x, from the engine), so the plugin leaves it out by default. A PDI without one (the
+         CrossWalk pdi-ce 3.0.0 line on PDI 10.1 has none) builds the zip with -Dhelixvfs.bundle-bouncycastle=true,
+         which puts bcprov-jdk18on into the plugin's lib/. Without either, SMB isn't offered and the log says why. -->
+    <profile>
+      <id>bundle-bouncycastle</id>
+      <activation>
+        <property><name>helixvfs.bundle-bouncycastle</name><value>true</value></property>
+      </activation>
+      <properties>
+        <helixvfs.bouncycastle.exclude>none:none</helixvfs.bouncycastle.exclude>
+      </properties>
+      <dependencies>
+        <dependency>
+          <groupId>org.bouncycastle</groupId>
+          <artifactId>bcprov-jdk18on</artifactId>
+          <version>1.85.2</version>
+        </dependency>
+      </dependencies>
+    </profile>
+  </profiles>
   <build>
     <plugins>
       <plugin>

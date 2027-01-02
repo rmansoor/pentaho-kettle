@@ -25,8 +25,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * A cloud storage connection of PDI (CWBA-395): a storage type of the shared library (s3, azure, gcs), the bucket or
- * container, an optional prefix, an authentication method, the provider's settings, and its secrets.
+ * A cloud storage connection of PDI (CWBA-395): a storage type of the shared library (s3, azure, gcs, smb), the bucket,
+ * container or share, an optional prefix, an authentication method, the provider's settings, and its secrets.
  * <p>
  * Kept in PDI's metastore like every other connection. Each secret is a field of its own, {@link Encrypted}. A secret
  * that uses a variable is saved as written and resolved when the connection is used; a secret typed in is saved only
@@ -34,7 +34,7 @@ import java.util.TreeMap;
  * names the connection only ({@code vfsc://<name>/<path>}). {@link #toString()} shows no secret.
  */
 @MetaStoreElementType( name = "Cloud storage (VFS) connection",
-  description = "A cloud storage connection (Amazon S3, Azure Blob Storage, Google Cloud Storage) used as vfsc://" )
+  description = "A cloud storage connection (Amazon S3, Azure Blob Storage, Google Cloud Storage, Windows and Samba shares) used as vfsc://" )
 public class CloudStorageDetails implements ConnectionDetails {
 
   public static final String TYPE = "vfsc";
@@ -44,9 +44,9 @@ public class CloudStorageDetails implements ConnectionDetails {
 
   @MetaStoreAttribute private String name;
   @MetaStoreAttribute private String description;
-  /** The library's provider type: s3, azure or gcs. */
+  /** The library's provider type: s3, azure, gcs or smb. */
   @MetaStoreAttribute private String storageType;
-  /** The bucket or container. */
+  /** The bucket or container; for smb the share, \\server\share. */
   @MetaStoreAttribute private String container;
   /** A folder inside it, or empty for all of it. */
   @MetaStoreAttribute private String prefix;
@@ -54,8 +54,9 @@ public class CloudStorageDetails implements ConnectionDetails {
   /** The provider's settings (no secrets), as a JSON object. */
   @MetaStoreAttribute private String settings;
   /** The secret fields of the offered providers (s3: secretKey, sessionToken; azure: sharedKey, sasToken,
-   * clientSecret; gcs: serviceAccountKey), one metastore attribute each. */
-  public static final List<String> SECRET_NAMES = List.of( "secretKey", "sessionToken", "sharedKey", "sasToken", "clientSecret", "serviceAccountKey" );
+   * clientSecret; gcs: serviceAccountKey; smb: password), one metastore attribute each. */
+  public static final List<String> SECRET_NAMES = List.of( "secretKey", "sessionToken", "sharedKey", "sasToken", "clientSecret", "serviceAccountKey",
+    "password" );
 
   @MetaStoreAttribute @Encrypted private String secretKey;
   @MetaStoreAttribute @Encrypted private String sessionToken;
@@ -63,6 +64,8 @@ public class CloudStorageDetails implements ConnectionDetails {
   @MetaStoreAttribute @Encrypted private String sasToken;
   @MetaStoreAttribute @Encrypted private String clientSecret;
   @MetaStoreAttribute @Encrypted private String serviceAccountKey;
+  /** SMB's (CWBA-1046): the share account's password. */
+  @MetaStoreAttribute @Encrypted private String password;
   /** Connections saved by the first versions of the plugin kept every secret in this one JSON value, encoded by PDI.
    * It is read, so that they still work, and never written again: saving moves its secrets into their own fields. Not
    * {@link Encrypted}: this class decodes it ({@link #earlierSecrets()}), because PDI's AES encoder refuses to read
@@ -190,6 +193,14 @@ public class CloudStorageDetails implements ConnectionDetails {
     this.serviceAccountKey = serviceAccountKey;
   }
 
+  public String getPassword() {
+    return password;
+  }
+
+  public void setPassword( String password ) {
+    this.password = password;
+  }
+
   /** Whether the connection still has secrets as the first versions of the plugin kept them: save it again. */
   public boolean hasEarlierSecrets() {
     return secrets != null && !secrets.isBlank();
@@ -212,6 +223,7 @@ public class CloudStorageDetails implements ConnectionDetails {
     put( out, "sasToken", sasToken );
     put( out, "clientSecret", clientSecret );
     put( out, "serviceAccountKey", serviceAccountKey );
+    put( out, "password", password );
     return Collections.unmodifiableMap( out );
   }
 
@@ -230,6 +242,7 @@ public class CloudStorageDetails implements ConnectionDetails {
     sasToken = blankToNull( values == null ? null : values.get( "sasToken" ) );
     clientSecret = blankToNull( values == null ? null : values.get( "clientSecret" ) );
     serviceAccountKey = blankToNull( values == null ? null : values.get( "serviceAccountKey" ) );
+    password = blankToNull( values == null ? null : values.get( "password" ) );
     secrets = null;
   }
 

@@ -1,7 +1,8 @@
 # Helix cloud storage connections for PDI (`vfsc://`)
 
 This plugin lets PDI read and write Amazon S3 (and S3-compatible stores such as MinIO), Azure Blob Storage / Data
-Lake Gen2, and Google Cloud Storage through **named connections**. A transformation or job refers to a file as:
+Lake Gen2, Google Cloud Storage, and Windows or Samba shares (SMB) through **named connections**. A transformation or
+job refers to a file as:
 
 ```
 vfsc://<connection>/<path inside the connection>
@@ -38,15 +39,18 @@ Unzip `helix-vfs-plugin-<version>.zip`:
 | Helix server | `pentaho-solutions/system/kettle/plugins/` |
 
 The zip has one folder, `helix-vfs/`. Restart PDI or the server afterwards. On start-up the log says
-`Cloud storage (VFS): vfsc:// mounted ([s3, azure, gcs])`.
+`Cloud storage (VFS): vfsc:// mounted ([s3, azure, gcs, smb])`. SMB is listed only when PDI's `lib/` has Bouncy Castle
+1.79 or later (`bcprov-jdk15to18` or `bcprov-jdk18on`; PDI 11.1 has `bcprov-jdk15to18` 1.85.2); otherwise the log says
+`Cloud storage (VFS) doesn't offer SMB ...` and why.
 
 ## Making a connection in Spoon
 
 Make a new VFS connection (in the View tab, under **VFS Connections**), choose **Cloud storage (VFS)** as the
 connection type, and fill in:
 
-- **Storage**: Amazon S3 and S3-compatible, Azure Blob Storage / Data Lake Gen2, or Google Cloud Storage.
-- **Bucket or container**.
+- **Storage**: Amazon S3 and S3-compatible, Azure Blob Storage / Data Lake Gen2, Google Cloud Storage, or SMB
+  (Windows and Samba shares).
+- **Bucket, container or share**. For SMB, the share: `\\server\share` or `//server/share`.
 - **Folder inside it** (optional): the connection can't reach anything outside this folder.
 - **Authentication**: the sign-in method. The fields below it change with the method you pick. Fields marked `*`
   are required. Secret fields show dots.
@@ -63,6 +67,18 @@ show a secret.
 | Amazon S3 | Access key and secret key (optional session token); default credentials (IAM role or environment) | For MinIO and other S3-compatible stores, set **Endpoint** and choose **Path-style addresses: true**. |
 | Azure | Account key; SAS token; service principal (Microsoft Entra ID) | **Endpoint** is only needed for Azurite or a sovereign cloud. |
 | Google Cloud Storage | Service account key (the JSON file's content) | **Endpoint** is only needed for an emulator. |
+| SMB (Windows and Samba shares) | User name and password (NTLM), with an optional **Domain** | SMB 2 and 3 only, always signed; **Port** is 445 when empty; **Encryption: required** refuses a server that doesn't encrypt. **User name** is the account alone (no `DOMAIN\` or `@domain`). |
+
+**Samba shares need two settings.** Samba follows a symbolic link on the server itself and shows every client the file
+it leads to, so no client can tell a link from a file: without these settings a link in the share can lead outside the
+connection's folder. Set, on every Samba share a connection uses:
+
+```
+follow symlinks = no
+wide links = no
+```
+
+Windows shares need no setting: the plugin checks Windows symbolic links itself. The dialog shows this note for SMB.
 
 ### Secret fields
 
@@ -145,7 +161,11 @@ mvn -f plugins/helix-vfs/pom.xml verify -Dhelixvfs.emulators.required=true
 ```
 
 - Builds the plugin and its zip (`assemblies/target/helix-vfs-plugin-*.zip`).
-- The end-to-end tests run real transformations in Docker against MinIO, Azurite and fake-gcs-server.
+- For a PDI without Bouncy Castle in `lib/` (the CrossWalk pdi-ce 3.0.0 line on PDI 10.1 has none), add
+  `-Dhelixvfs.bundle-bouncycastle=true`: the zip then carries `bcprov-jdk18on` in `lib/`, which SMB needs. PDI 11.1
+  has its own (`bcprov-jdk15to18` 1.85.x), so the default zip leaves it out.
+- The end-to-end tests run real transformations in Docker against MinIO, Azurite, fake-gcs-server and Samba
+  (`SmbTransformationTest`).
   - Without Docker they are skipped.
   - With `-Dhelixvfs.emulators.required=true` they fail instead of being skipped. CI
     (`.github/workflows/helix-vfs.yml`) uses that setting.

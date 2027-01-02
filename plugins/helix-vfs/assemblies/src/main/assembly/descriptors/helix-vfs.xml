@@ -26,6 +26,9 @@
         <exclude>org.apache.commons:commons-vfs2</exclude>
         <exclude>org.slf4j:*</exclude>
         <exclude>com.fasterxml.jackson.core:*</exclude>
+        <!-- CWBA-1046: SMB's Bouncy Castle is PDI's (lib/bcprov-jdk15to18; vfs-smb declares it provided), unless the
+             bundle-bouncycastle profile of assemblies/pom.xml is on for a PDI without one -->
+        <exclude>${helixvfs.bouncycastle.exclude}</exclude>
         <!-- PDI's own: kettle-core and the like, provided -->
       </excludes>
     </dependencySet>
